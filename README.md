@@ -1,6 +1,6 @@
 # agent-hub
 
-複数の AI エージェント（**Antigravity** / **Meta Muse** / **OpenClaw（ローカル）** / **Featherless AI**）を **3つのロール（`secretary` / `coding` / `uncensored`）** に分け、**同期ファースト**の連携と **2軸（Artifacts / Memory）** の管理を行う基盤リポジトリです。
+複数の AI エージェント（**Antigravity** / **Meta Muse** / **OpenClaw（ローカル）**）を **3つのロール（`secretary` / `coding` / `uncensored`）** に分け、**同期ファースト**の連携と **2軸（Artifacts / Memory）** の管理を行う基盤リポジトリです。
 
 共通 MCP サーバーの新設は行わず、**AWS 上の個人専用 REST API（API Gateway + Lambda Python + DynamoDB：構築予定）** と各環境で利用可能な既存 CLI（`git`, `gh`, `curl`, `cdk`, OpenClaw CLI 等）・OpenAI 互換 API・既存コネクター/MCP を組み合わせて運用します。
 
@@ -14,10 +14,10 @@
 
 ## 設計ハイライト（詳細は正本ドキュメントを参照）
 
-- **3ロールと責務境界**:
-  - `secretary`（Meta Muse / OpenClaw ローカル）、`coding`（Antigravity）、`uncensored`（OpenClaw ローカル / Featherless AI）
-  - 秘書ロールのペルソナ／システムプロンプトは **OpenClaw 側の Identity / Soul** に委譲します。
-  - **Featherless AI は OpenClaw（ローカル）のみから呼び出し**、Antigravity からは直接呼び出しません。
+- **3エージェント・3ロールとバックエンド境界**:
+  - `secretary`（Meta Muse / OpenClaw ローカル）、`coding`（Antigravity）、`uncensored`（OpenClaw ローカル）
+  - 秘書・無検閲ロールのペルソナ／システムプロンプトは **OpenClaw 側の Identity / Soul** に委譲します。
+  - **OpenClaw（ローカル）** は同じ Identity / Soul のまま、通常モード（**LM Studio**）と大規模非機密向けのパワーアップモード（**Featherless AI** バックエンド、`public` のみ・新規セッション必須）を使い分けます（Antigravity から Featherless AI を直接呼び出しません）。
 - **2軸（Artifacts / Memory）**:
   - **Artifacts**: **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離構成・厳格 CSP 対応、Android/PC 向け・**iOS 対象外**）。管理画面 `/apps/hub/`（2タブ構成）やアイデアメモ `/apps/ideas/` も独立 PWA として配信し、`role_scopes` で可視性を制御します。
   - **Memory**: `role_scopes` で可視性を分離し、`POST`/`PUT` 分離・`expected_version` 楽観ロック・履歴退避（`VER#000001`、**TTL 約 3 ヶ月**）・非破壊ロールバックで保護します（個別プロジェクト記憶は Antigravity ネイティブ機能へ委譲）。
@@ -42,8 +42,7 @@ agent-hub/
 ├── agents/
 │   ├── antigravity.md                # Antigravity（coding）用運用ガイド
 │   ├── meta-muse.md                  # Meta Muse（secretary）用連携ガイド（Identity/Soul 委譲）
-│   ├── openclaw-local.md             # OpenClaw ローカル（secretary / uncensored）用連携ガイド
-│   └── featherless-ai.md             # Featherless AI（uncensored・OpenClaw 専用）用規約・テンプレート
+│   └── openclaw-local.md             # OpenClaw ローカル（通常：LM Studio / パワーアップ：Featherless AI）用ガイド
 ├── .agents/skills/multi-agent-hub/   # Antigravity 用 SKILL
 │   ├── SKILL.md
 │   └── references/
@@ -82,8 +81,7 @@ mkdir -p local-private/artifacts local-private/memory
 
 - **Antigravity**: [agents/antigravity.md](./agents/antigravity.md) および SKILL [.agents/skills/multi-agent-hub/SKILL.md](./.agents/skills/multi-agent-hub/SKILL.md)
 - **Meta Muse（スマホアプリ）**: [agents/meta-muse.md](./agents/meta-muse.md)
-- **OpenClaw（ローカル / Windows デスクトップ）**: [agents/openclaw-local.md](./agents/openclaw-local.md)
-- **Featherless AI（OpenClaw ローカル専用）**: [agents/featherless-ai.md](./agents/featherless-ai.md)
+- **OpenClaw（ローカル / Windows デスクトップ）**: [agents/openclaw-local.md](./agents/openclaw-local.md)（LM Studio 通常モード / Featherless AI パワーアップモード含む）
 
 ### 4. Antigravity で他ワークスペースからも SKILL を使う場合（任意）
 本リポジトリをワークスペースとして開いている間は `.agents/skills/multi-agent-hub/` が自動認識されます。

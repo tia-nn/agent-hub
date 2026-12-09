@@ -43,7 +43,7 @@ Antigravity は本マルチエージェント基盤における **`coding` ロ�
    - Memory 更新時は `POST`（新規）と `PUT`（`expected_version` 指定）を使い分ける。Artifact 登録時は必要に応じて `role_scopes` を指定する（未指定時は `["shared"]`）。
    - ローカル改修依頼の確認・完了反映には `/agent/apps/ideas/records` を利用する。
 2. **OpenClaw（ローカル / LM Studio バックエンド）を呼ぶとき（同期 CLI）**
-   - `local_only` 相談や、無検閲・表現制約緩和が必要な推論（大規模時は OpenClaw 側が Featherless AI を同期呼び出しする）の窓口として **OpenClaw CLI 経由で同期呼び出し** する（LM Studio 直叩きなし、`.env` の `OPENCLAW_LOCAL_CLI` を使用。具体コマンド・到達経路は実機未確認）。
+   - `local_only` 相談や、無検閲・表現制約緩和が必要な推論（大規模非機密時は OpenClaw 側のパワーアップモード〔Featherless AI バックエンド〕を使用）の窓口として **OpenClaw CLI 経由で同期呼び出し** する（LM Studio 直叩きなし、`.env` の `OPENCLAW_LOCAL_CLI` を使用。具体コマンド・到達経路は実機未確認）。
    - `local_only` の応答結果は AWS や GitHub には送らず、`local-private/artifacts/` のみに保存する。
 3. **Meta Muse へ依頼するとき（非同期）**
    - 外部 API 起動手段がないため、スケジュール調整・メール処理・外部サービス操作は **Muse メール経由** で送る（`local_only`・認証情報は送信禁止）。

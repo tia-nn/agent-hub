@@ -1,14 +1,14 @@
 ---
 name: multi-agent-hub
 description: >-
-  Use this skill when deciding which agent (Antigravity, Meta Muse, OpenClaw (local), or Featherless AI via OpenClaw)
+  Use this skill when deciding which agent (Antigravity, Meta Muse, or OpenClaw (local) with LM Studio / Featherless AI backend)
   should handle a task, calling OpenClaw (local) via CLI, or reading, creating, and updating shared artifacts,
   memories, and app records in agent-hub.
 ---
 
 # Multi-Agent Hub Skill
 
-`coding` ロール（Antigravity）が 4エージェント・3ロール構成の中で **同期ファースト** にタスクを移譲し、AWS 個人専用クラウド（構築予定）およびローカル構成を使って **Artifacts（独立 PWA 含む）・Memory・アプリ汎用データ** を安全に運用するための実行手順書です。設計全体・マトリクスの正本は [docs/architecture.md](../../../docs/architecture.md)、共通憲法は [AGENTS.md](../../../AGENTS.md) を参照してください。
+`coding` ロール（Antigravity）が 3エージェント・3ロール構成の中で **同期ファースト** にタスクを移譲し、AWS 個人専用クラウド（構築予定）およびローカル構成を使って **Artifacts（独立 PWA 含む）・Memory・アプリ汎用データ** を安全に運用するための実行手順書です。設計全体・マトリクスの正本は [docs/architecture.md](../../../docs/architecture.md)、共通憲法は [AGENTS.md](../../../AGENTS.md) を参照してください。
 
 ---
 
@@ -33,7 +33,7 @@ description: >-
 ## 2. 移譲判定手順（Antigravity 起点・同期ファースト）
 
 1. **外部クラウド送信不可・認証情報あり (`local_only`)** → **OpenClaw（ローカル）** へ OpenClaw CLI で同期呼出（LM Studio 直叩きなし、結果は `local-private/` へ）。
-2. **無検閲・表現制約緩和が必要 (`uncensored`)** → すべて **OpenClaw（ローカル）** へ OpenClaw CLI で同期移譲する（**Antigravity から Featherless AI を直接呼ばない**。大規模非機密時は OpenClaw 側から Featherless AI へ回す）。
+2. **無検閲・表現制約緩和が必要 (`uncensored`)** → すべて **OpenClaw（ローカル）** へ OpenClaw CLI で同期移譲する（**Antigravity から Featherless AI を直接呼ばない**。大規模非機密時は OpenClaw 側が同一 Identity/Soul のパワーアップモード〔Featherless AI バックエンド、`public` のみ・新規セッション〕で処理する）。
 3. **コーディング・開発 (`coding`)**:
    - **パターン ①（ステートレス／自己完結）**: 新規独立 PWA や単発スクリプト・調査 → そのまま同期実行し、必要に応じて AWS へ登録。
    - **パターン ②（ローカルワークスペース依存）**: 未開の別ローカルプロジェクト改修メモを残す場合 → `/agent/apps/ideas/records`（構築前は `local-private/`）へ記録し、対象プロジェクトを開いた際に確認・実行。

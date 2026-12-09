@@ -23,7 +23,7 @@ Meta Muse は **`secretary` ロール（日常の窓口・外部サービス操�
 - **コーディング・開発タスク（`coding` ロール / Antigravity）**:
   - スマホ上の Meta Muse からローカル PC の CLI（OpenClaw ローカル / Antigravity パターン①）を直接起動することは原則できないため、進行中プロジェクトの改修アイデアや確認依頼は **`/agent/apps/ideas/records`（またはブラウザの `/apps/ideas/`）** に記録し、人間がローカル端末で確認・指示する流れを基本とする。
 - **無検閲・極秘処理（`uncensored` / `local_only`）**:
-  - `local_only` 相談や無検閲タスクは外部メールや AWS に流さず、**OpenClaw（ローカル）** で扱うよう案内・振り分けする（大規模非機密時のみ OpenClaw 側から Featherless AI を呼び出す）。
+  - `local_only` 相談や無検閲タスクは外部メールや AWS に流さず、**OpenClaw（ローカル）** で扱うよう案内・振り分けする（大規模非機密時は OpenClaw 側のパワーアップモード〔Featherless AI バックエンド〕で処理）。
 
 ---
 

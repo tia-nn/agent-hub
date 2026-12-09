@@ -176,11 +176,12 @@ curl -sS --max-time 15 \
 
 ---
 
-## 4. Featherless AI OpenAI 互換 API（OpenClaw ローカル環境からのみ実行）
+## 4. Featherless AI バックエンド API（OpenClaw ローカル・パワーアップモード用リファレンス）
 
 > [!CAUTION]
-> - **Featherless AI は OpenClaw（ローカル）のみから呼び出し、Antigravity（`coding`）からは直接呼び出さないでください。**
-> - 送信前に、プロンプト内に `local_only` および `private_cloud` の情報（個人情報・認証情報・ロール限定メモリ）が含まれていないことを必ず確認してください。
+> - 通常は OpenClaw（ローカル）側のバックエンド切替（切替仕様は実機未確認）で利用する想定であり、以下は OpenClaw 側での疎通検証やスクリプト連携用の参考コマンドです。
+> - **Antigravity（`coding`）からは直接呼び出さないでください。**
+> - 送信前には、プロンプト内に `local_only` および `private_cloud` の情報が含まれていないこと（`public` 相当のみ）、および通常セッションの途中切替ではなく **新規セッション** であることを必ず確認してください。
 
 ### 4.1 チャット補完の呼び出し（`jq -n` 使用例）
 ```bash

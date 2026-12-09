@@ -1,6 +1,6 @@
 # マルチエージェント連携基盤 設計書（Architecture）
 
-本ドキュメントは、**Antigravity**・**Meta Muse**・**OpenClaw（ローカル）**・**Featherless AI** の4エージェントを **3つのロール（`secretary` / `coding` / `uncensored`）** と **2つの軸（Artifacts / Memory）** に沿って、**同期ファースト**で安全かつ効率的に連携させるための正本設計書です。
+本ドキュメントは、**Antigravity**・**Meta Muse**・**OpenClaw（ローカル）** の3エージェント（OpenClaw ローカルは通常：**LM Studio** / パワーアップ：**Featherless AI** の2バックエンド構成）を **3つのロール（`secretary` / `coding` / `uncensored`）** と **2つの軸（Artifacts / Memory）** に沿って、**同期ファースト**で安全かつ効率的に連携させるための正本設計書です。
 
 ---
 
@@ -11,9 +11,9 @@
 - **3つのエージェントロール**:
   - `secretary`（秘書）: Meta Muse（スマホ窓口・日常管理）、OpenClaw ローカル（個人秘書②）
   - `coding`（コーディング・技術タスク）: Antigravity
-  - `uncensored`（無検閲）: OpenClaw ローカル（LM Studio 等ローカル LLM バックエンド）、Featherless AI（OpenClaw ローカル経由でのクラウド大規模無検閲）
-  - ※秘書ロールのシステムプロンプト／ペルソナは **OpenClaw 側の Identity / Soul** に委譲し、`agent-hub` 側では定義しません。またローカル LLM への **LM Studio API 直叩きはまずは行わず、すべて OpenClaw CLI 経由** で呼び出します。
-  - ※**Featherless AI は OpenClaw（ローカル）のみから呼び出す** 方針とし、Antigravity（`coding`）からは直接呼び出しません（`uncensored` ロールの窓口を OpenClaw に一本化）。
+  - `uncensored`（無検閲）: OpenClaw ローカル（通常モード：**LM Studio** 等ローカル LLM バックエンド / パワーアップモード：**Featherless AI** クラウド大規模バックエンド）
+  - ※秘書・無検閲ロールのシステムプロンプト／ペルソナは **OpenClaw 側の Identity / Soul** に委譲し、`agent-hub` 側では定義しません。通常モードのローカル LLM への **LM Studio API 直叩きはまずは行わず、すべて OpenClaw CLI 経由** で呼び出します。
+  - ※**Featherless AI は独立エージェントではなく OpenClaw（ローカル）のパワーアップ用バックエンド（同一 Identity / Soul）** として位置づけ、Antigravity（`coding`）からは直接呼び出しません（`uncensored` ロールの窓口を OpenClaw に一本化）。
 - **2つの軸（同期ファースト前提のシンプル構成）**:
   - **Artifacts**: **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離構成。`agent-hub` 管理画面自体も 1 つの Artifact PWA `/apps/hub/`〔Artifacts / Memory の **2タブ構成**〕として提供、外出先思いつきやローカル作業依頼を溜める **アイデアメモ用 Artifact PWA〔例：`/apps/ideas/`〕** も独立 PWA として運用）＋ 必要に応じて Markdown 成果物
   - **Memory**: ロール可視性（`shared` / `secretary` / `coding` / `uncensored`）で分離された共通メモリ（※個別プロジェクトの記憶は Antigravity ネイティブ機能へ委譲）
@@ -54,8 +54,8 @@ flowchart TB
         DDB["DynamoDB agent-hub-items（Artifacts・Memory履歴・PWAデータ正本）"]
     end
 
-    subgraph ExternalAI["外部推論 API"]
-        Featherless["Featherless AI（無検閲大規模モデル API・OpenClaw ローカル専用）"]
+    subgraph ExternalAI["外部推論 API（OpenClaw パワーアップバックエンド）"]
+        Featherless["Featherless AI（OpenClaw パワーアップ用バックエンド API）"]
     end
 
     User -->|"各独立 PWA 取得・閲覧（/apps/ideas/ 含む）"| CF
@@ -76,7 +76,7 @@ flowchart TB
     MuseMail --> Muse
     AGY <-->|"local_only / 構築前一時退避"| LocalPriv
 
-    OCLocal -->|"同期 API（public 抜粋のみ）"| Featherless
+    OCLocal -->|"パワーアップモード（public のみ・新規セッション）"| Featherless
     OCLocal <-->|"HTTPS + Bearer（secretary / uncensored / shared / allowed_apps）"| APIGW
     OCLocal <-->|"ローカル完結データ参照"| LocalPriv
 
@@ -91,8 +91,7 @@ flowchart TB
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Antigravity** | `coding` | 開発・自動化・ハブ役 | コーディング、AWS 基盤（CDK/Python）開発・デプロイ、独立 PWA 作成、テスト、CLI 実行、API 経由の Artifacts/Memory 管理（個別プロジェクト記憶は Antigravity ネイティブ機能へ委譲） | 外部サービス（Gmail 等）の日常代行、無検閲・表現制約緩和が必要な推論・創作（Featherless AI への直接呼出も含め OpenClaw ローカルへ委譲）、スマホからの即時窓口 | Linux 等ワークスペース（`git`, `gh`, `cdk`, `curl`, SKILL）<br>・ステートレス作業は同期 CLI 呼出<br>・ローカル開発は端末上で対話実行 |
 | **Meta Muse** | `secretary` | 個人秘書①（日常・外部窓口） | スマホからの自律タスク実行、外部アプリ連携（スケジュール・メール・SNS 等）、情報収集と Muse メール窓口での受付（※Identity/Soul は OpenClaw 管理） | ローカルコード編集、認証情報や `local_only` 情報の外部送信、GitHub への個人情報書き込み、無検閲の大規模推論 | スマホアプリ（OpenClaw・コネクター ※API 連携仕様は未確認）＋ **Muse メール経由** |
-| **OpenClaw（ローカル）** | `secretary` / `uncensored` | 個人秘書②（ローカル・無検閲の統合窓口） | 外部送信ゼロのプライバシー保護、無検閲対応、個人秘書の機密相談、LM Studio バックエンドの低コスト推論、**非機密大規模タスク時の Featherless AI 同期呼出**（※Identity/Soul は OpenClaw 管理） | リポジトリ全体の大規模コード変更（`coding` ロールへ委譲） | Windows デスクトップ（**OpenClaw CLI** 経由、LM Studio 直叩きなし ※具体コマンド・到達経路は未確認） |
-| **Featherless AI** | `uncensored` | 無検閲大規模推論エンジン（OpenClaw 専用） | ローカル GPU で動かない大規模オープンウェイトモデルを使った深い推論・長文分析・高品質な創作 | ファイル操作やコマンド実行、`local_only` / `private_cloud` 情報を含む処理、Antigravity からの直接利用 | クラウド（`https://api.featherless.ai/v1`、**OpenClaw ローカルからのみ呼出**） |
+| **OpenClaw（ローカル）** | `secretary` / `uncensored` | 個人秘書②（ローカル・無検閲の統合窓口） | 外部送信ゼロのプライバシー保護、無検閲対応、個人秘書の機密相談、**通常モード（LM Studio）** と **パワーアップモード（Featherless AI・同一 Identity/Soul・`public` のみ・新規セッション）** の使い分け（※Identity/Soul は OpenClaw 管理） | リポジトリ全体の大規模コード変更（`coding` ロールへ委譲）、`local_only` / `private_cloud` の Featherless バックエンド送信 | Windows デスクトップ（**OpenClaw CLI** 経由、LM Studio 直叩きなし ※具体コマンド・切替仕様・到達経路は未確認） |
 
 ---
 
@@ -104,11 +103,11 @@ flowchart TB
 
 発信元によって同期呼び出しできる経路が異なるため、以下の到達性を前提にルーティングします。
 
-| 発信元 ＼ 宛先 | OpenClaw（ローカル） | Featherless AI | Antigravity パターン①（ステートレス） | Antigravity パターン②（ローカル依存） | Meta Muse | AWS 個人専用クラウド API |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Antigravity**<br>（Linux / `coding`） | **同期 CLI**（自宅 VPN 経由 SSH 等 ※到達経路未確認） | **直接呼出なし**<br>（OpenClaw ローカルへ委譲） | —（自己実行） | —（ローカル端末開中なら直接対話） | **非同期**<br>（Muse メール経由・`local_only` 禁止） | **同期 HTTP**（`coding` / `shared` + `allowed_apps`） |
-| **OpenClaw（ローカル）**<br>（Windows / `secretary`②・`uncensored`） | —（自己実行） | **同期 API**（`public` 抜粋のみ・唯一の呼出元） | **同期 CLI**（到達可能時 ※未確認） | **非同期**<br>（`/agent/apps/ideas/records` 経由） | **非同期**<br>（Muse メール経由・`local_only` 禁止） | **同期 HTTP**（`secretary` / `uncensored` / `shared` + `allowed_apps`） |
-| **Meta Muse**<br>（スマホ / `secretary`①） | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由） | **直接呼出なし**<br>（OpenClaw 領域へ集約） | **直接 CLI 不可**<br>（原則 AWS API または人間経由） | **非同期**<br>（`/agent/apps/ideas/records` 経由 ※API仕様未確認） | —（自己実行） | **同期 HTTP**（目標・`secretary` / `shared` + `allowed_apps` ※認証仕様未確認） |
+| 発信元 ＼ 宛先 | OpenClaw（ローカル）<br>（通常：LM Studio / パワーアップ：Featherless AI） | Antigravity パターン①（ステートレス） | Antigravity パターン②（ローカル依存） | Meta Muse | AWS 個人専用クラウド API |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Antigravity**<br>（Linux / `coding`） | **同期 CLI**（自宅 VPN 経由 SSH 等 ※到達経路未確認。Featherless へは直接呼ばず OpenClaw へ委譲） | —（自己実行） | —（ローカル端末開中なら直接対話） | **非同期**<br>（Muse メール経由・`local_only` 禁止） | **同期 HTTP**（`coding` / `shared` + `allowed_apps`） |
+| **OpenClaw（ローカル）**<br>（Windows / `secretary`②・`uncensored`） | —（自己実行・非機密大規模時のみパワーアップモードで Featherless AI API 使用） | **同期 CLI**（到達可能時 ※未確認） | **非同期**<br>（`/agent/apps/ideas/records` 経由） | **非同期**<br>（Muse メール経由・`local_only` 禁止） | **同期 HTTP**（`secretary` / `uncensored` / `shared` + `allowed_apps`） |
+| **Meta Muse**<br>（スマホ / `secretary`①） | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由） | **直接 CLI 不可**<br>（原則 AWS API または人間経由） | **非同期**<br>（`/agent/apps/ideas/records` 経由 ※API仕様未確認） | —（自己実行） | **同期 HTTP**（目標・`secretary` / `shared` + `allowed_apps` ※認証仕様未確認） |
 
 ### 3.2 Antigravity 呼び出しの 2 パターン整理
 
@@ -123,7 +122,7 @@ Antigravity への依頼は、**「端末ローカルに開いているプロジ
 
 1. **機密性・外部送信可否（最優先）**: `local_only` → **OpenClaw（ローカル）**（`local-private/` 完結）／ `private_cloud` → **AWS 個人専用クラウド**（Featherless AI・GitHub 送信禁止）
 2. **コーディング・システム実行（`coding`）**: ステートレスなら **Antigravity 同期 CLI**、ローカルプロジェクト改修なら **アイデアメモ PWA（`/apps/ideas/`）→ ローカル Antigravity**
-3. **無検閲・表現制約緩和（`uncensored`）**: まず **OpenClaw（ローカル）** へ集約。ローカル LLM 性能を超える大規模・長文かつ `public` 抜粋化可能な場合のみ **OpenClaw（ローカル）から Featherless AI を同期 API 呼出**
+3. **無検閲・表現制約緩和（`uncensored`）**: まず **OpenClaw（ローカル）** へ集約。ローカル LLM 性能を超える大規模・長文かつ `public` 抜粋化可能な場合のみ **OpenClaw（ローカル）のパワーアップモード（Featherless AI バックエンド・新規セッション必須）** で処理
 4. **日常秘書・外部サービス操作（`secretary`）**: **Meta Muse**（他エージェントからの依頼は **Muse メール経由**）
 
 ```mermaid
@@ -137,7 +136,7 @@ flowchart TD
     Q2 -->|"いいえ"| Q3{"無検閲・表現制約緩和が必要か？"}
     Q3 -->|"はい"| Q4{"ローカル LLM 性能を超える大規模推論かつ public 抜粋化可能か？"}
     Q4 -->|"いいえ"| OC2["OpenClaw（ローカル）で処理（local-private/ または AWS uncensored）"]
-    Q4 -->|"はい"| Feather["OpenClaw（ローカル）経由で Featherless AI 同期 API 呼出（結果を uncensored 領域へ保存）"]
+    Q4 -->|"はい"| Feather["OpenClaw（ローカル）パワーアップモード（Featherless AI バックエンド・新規セッション・public のみ）"]
     Q3 -->|"いいえ"| Q5{"外部アプリ操作・日常秘書タスクか？"}
     Q5 -->|"はい"| Muse["Meta Muse へ依頼（外部からは Muse メール経由・local_only 禁止）"]
     Q5 -->|"いいえ（調査・文章整理・記憶更新）"| Any["現在開いているロールで処理し AWS DynamoDB へ保存（構築前は local-private/）"]
@@ -260,15 +259,14 @@ https://<cloudfront-domain>/
 ## 5. エージェント間連携方式
 
 ### 5.1 同期呼び出し（基本・ファースト）
-1. **OpenClaw（ローカル / LM Studio バックエンド・同期 CLI）**
-   - Windows デスクトップ上の OpenClaw を **CLI 経由で同期呼び出し** する。**まずは LM Studio API への直叩きは行わない。**
-   - 具体的な CLI コマンドおよび Linux 等からの到達経路（自宅 VPN 経由の SSH 実行等）は **実機未確認** のため、確認後に `.env`（`OPENCLAW_LOCAL_CLI` 等）へ設定する。実 IP や接続認証情報は GitHub や AWS に置かない。
-2. **Featherless AI（クラウド OpenAI 互換 API・OpenClaw ローカル専用）**
-   - エンドポイント `https://api.featherless.ai/v1` に対し、**OpenClaw（ローカル）のみから** `FEATHERLESS_API_KEY` を Bearer トークンとして渡す。Antigravity からは直接呼び出さない。
-   - **ステートレス・非機密原則**: `local_only` および `private_cloud` のデータは送らず、AWS API トークンも渡さない。OpenClaw ローカルが「`public` 相当に匿名化・抜粋したプロンプト」のみを送信し、応答結果は OpenClaw ローカル自身の権限（`uncensored`）で AWS DynamoDB 等へ保存する。
-3. **Antigravity（ステートレス同期 CLI — パターン①）**
+1. **OpenClaw（ローカル・同期 CLI / 2バックエンド構成）**
+   - Windows デスクトップ上の OpenClaw を **CLI 経由で同期呼び出し** する。
+   - **通常モード（LM Studio バックエンド）**: **まずは LM Studio API への直叩きは行わない。** 具体的な CLI コマンドおよび Linux 等からの到達経路（自宅 VPN 経由の SSH 実行等）は **実機未確認** のため、確認後に `.env`（`OPENCLAW_LOCAL_CLI` 等）へ設定する。実 IP や接続認証情報は GitHub や AWS に置かない。
+   - **パワーアップモード（Featherless AI バックエンド・`https://api.featherless.ai/v1`）**: 同じ Identity / Soul のまま、ローカル GPU で動かない大規模モデル・長文処理を行うクラウドモード。Antigravity からは直接呼び出さず、OpenClaw（ローカル）側でのみ使用する（Identity / Soul を維持したまま CLI・設定で切り替える具体仕様は **実機未確認**）。
+     - **必須ガードレール**: ① `public` 相当の非機密抜粋のみ送信（`local_only` / `private_cloud`・AWS トークン送信禁止）、② **`local_only` / `private_cloud` を扱った既存セッションの途中から切り替えず必ず新規セッションで起動**、③ Identity / Soul には非機密の性格・口調のみを書き個人データ本体を混ぜない。
+2. **Antigravity（ステートレス同期 CLI — パターン①）**
    - 新規 Artifact PWA の生成や単発スクリプト・技術調査など自己完結タスクを CLI 経由で同期実行する（具体的な非対話コマンド・外部端末からの到達経路は実機未確認）。
-4. **AWS 個人専用クラウド API（共通 Memory / Artifact / アプリデータ読み書き）**
+3. **AWS 個人専用クラウド API（共通 Memory / Artifact / アプリデータ読み書き）**
    - 各エージェント（構築後）が API Gateway 経由で `agent-hub-items` を読み書きする。API 仕様例は [.agents/skills/multi-agent-hub/references/api-patterns.md](../.agents/skills/multi-agent-hub/references/api-patterns.md) を参照。
 
 ### 5.2 非同期受け渡し（同期できない境界のみ）
@@ -319,7 +317,7 @@ https://<cloudfront-domain>/
 | `id` | 必須 | `art-YYYYMMDD-001` / `mem-<slug>-001` |
 | `type` | 必須 | `artifact` / `memory` |
 | `title` | 必須 | 日本語の簡潔なタイトル |
-| `author_agent` | 必須 | `antigravity` / `meta-muse` / `openclaw-local` / `featherless-ai` / `user` |
+| `author_agent` | 必須 | `antigravity` / `meta-muse` / `openclaw-local` / `user` |
 | `status` | 必須 | `draft` / `active` / `archived` |
 | `sensitivity` | 必須 | `public` / `private_cloud` / `local_only` |
 | `role_scopes` | memory 必須<br>artifact 任意 | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]`（artifact 未指定時は `["shared"]`） |
