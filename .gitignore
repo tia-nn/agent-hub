@@ -1,0 +1,17 @@
+# ローカル秘匿領域（LM Studio 向け local_only データ・個人情報・無検閲ログ置き場）
+local-private/
+
+# 環境変数・秘密鍵・認証情報
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*secret*
+*credential*
+
+# OS / エディタの一時ファイル
+.DS_Store
+Thumbs.db
+*.swp
+*~
