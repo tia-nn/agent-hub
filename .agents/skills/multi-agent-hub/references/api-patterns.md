@@ -1,6 +1,7 @@
 # API・CLI 呼び出し・同期コマンドリファレンス
 
-本ドキュメントは `multi-agent-hub` スキルから参照する、`curl` / OpenClaw CLI / `git` / `gh` を使った実行パターン集です。
+本ドキュメントは `multi-agent-hub` スキルから参照する、`curl` + `jq` / OpenClaw CLI / `git` / `gh` を使った実行パターン集です。
+シェル変数の直接文字列連結による JSON エスケープ破損を防ぐため、ペイロード組み立てには **`jq -n`** を使用します。
 
 ---
 
@@ -22,57 +23,142 @@ set +a
 > 以下は AWS 基盤（`infra/`・`backend/`）をデプロイした後に利用可能となる設計上のエンドポイント例です。現時点では未デプロイのため、構築前は `local-private/` を一時保存先として使用してください。
 > `local_only` のデータは AWS API にも送信しないでください。
 
-### 2.1 Memory の一覧取得・作成/更新（ロール権限・履歴保護あり）
+### 2.1 Memory の一覧取得・新規作成（`POST`）・更新（`PUT`）・ロールバック
 ```bash
 # 自ロールで参照許可された Memory 一覧の取得（例：coding トークンなら shared + coding のみ返却）
 curl -sS --max-time 15 \
   -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
   "${AGENT_HUB_API_BASE_URL}/agent/memories"
 
-# Memory の登録・更新（承認なし自動保存＋version 楽観ロック＋旧版履歴 VER#<n> 自動保存）
-curl -sS --max-time 15 \
+# Memory の新規作成（サーバ側で version = 1 採番・既存 ID への誤上書きを防止）
+jq -n \
+  --arg id "mem-coding-style-001" \
+  --arg title "コーディング横断方針" \
+  --arg author "antigravity" \
+  --arg body $'# 横断方針\n\n個別プロジェクト記憶は Antigravity ネイティブへ委譲する。' \
+  '{
+    id: $id,
+    title: $title,
+    author_agent: $author,
+    status: "active",
+    sensitivity: "private_cloud",
+    role_scopes: ["coding"],
+    tier: "core",
+    tags: ["memory", "coding"],
+    body_md: $body
+  }' | curl -sS --max-time 15 \
   -X POST "${AGENT_HUB_API_BASE_URL}/agent/memories" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
-  -d '{
-    "id": "mem-coding-style-001",
-    "title": "コーディング横断方針",
-    "author_agent": "antigravity",
-    "status": "active",
-    "sensitivity": "private_cloud",
-    "role_scopes": ["coding"],
-    "tier": "core",
-    "version": 1,
-    "tags": ["memory", "coding"],
-    "body_md": "# 横断方針\n\n個別プロジェクト記憶は Antigravity ネイティブへ委譲する。"
-  }'
+  -d @-
+
+# Memory の更新（expected_version 必須：TransactWriteItems で旧版を VER#000001〔TTL 約90日〕へ退避）
+jq -n \
+  --arg title "コーディング横断方針" \
+  --arg author "antigravity" \
+  --argjson expected_version 1 \
+  --arg body $'# 横断方針\n\n個別プロジェクト記憶は Antigravity ネイティブへ委譲し、共通方針のみ維持する。' \
+  '{
+    title: $title,
+    author_agent: $author,
+    status: "active",
+    sensitivity: "private_cloud",
+    role_scopes: ["coding"],
+    tier: "core",
+    expected_version: $expected_version,
+    tags: ["memory", "coding"],
+    body_md: $body
+  }' | curl -sS --max-time 15 \
+  -X PUT "${AGENT_HUB_API_BASE_URL}/agent/memories/mem-coding-style-001" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  -d @-
 ```
 
-### 2.2 Artifact の登録・取得（独立 PWA / Markdown 共通）
+- **非破壊ロールバック（管理画面 `/apps/hub/` 用・Cognito JWT 保護）**:
+  - `POST ${AGENT_HUB_API_BASE_URL}/web/memories/{id}/rollback`（指定バージョンの内容を `version + 1` の新版として復元）
+
+### 2.2 Artifact の新規作成（`POST`）・更新（`PUT`）
+Artifact にも `role_scopes`（未指定時は `["shared"]`）を指定でき、Memory と同様にロール可視性が強制されます。
+
 ```bash
-# Artifact の登録（例：独立 PWA を管理画面 /apps/hub/ に登録する場合）
-curl -sS --max-time 15 \
+# Artifact の新規登録（例：独立 PWA を管理画面 /apps/hub/ に登録する場合）
+jq -n \
+  --arg id "art-20261209-001" \
+  --arg title "agent-hub 管理画面 PWA" \
+  --arg author "antigravity" \
+  --arg body $'# agent-hub 管理画面\n\nArtifacts / Memory の 2タブ統合 PWA。' \
+  '{
+    id: $id,
+    title: $title,
+    author_agent: $author,
+    status: "active",
+    sensitivity: "private_cloud",
+    role_scopes: ["shared"],
+    artifact_kind: "pwa",
+    app_slug: "hub",
+    tags: ["pwa", "hub"],
+    body_md: $body
+  }' | curl -sS --max-time 15 \
   -X POST "${AGENT_HUB_API_BASE_URL}/agent/artifacts" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
-  -d '{
-    "id": "art-20261209-001",
-    "title": "agent-hub 管理画面 PWA",
-    "author_agent": "antigravity",
-    "status": "active",
-    "sensitivity": "private_cloud",
-    "artifact_kind": "pwa",
-    "app_slug": "hub",
-    "tags": ["pwa", "hub"],
-    "body_md": "# agent-hub 管理画面\n\nArtifacts / Memory の 2タブ統合 PWA。"
-  }'
+  -d @-
+
+# Artifact の更新（PUT /agent/artifacts/{id}）
+jq -n \
+  --arg title "agent-hub 管理画面 PWA" \
+  --arg author "antigravity" \
+  --arg body $'# agent-hub 管理画面\n\n更新後の概要。' \
+  '{
+    title: $title,
+    author_agent: $author,
+    status: "active",
+    sensitivity: "private_cloud",
+    role_scopes: ["shared"],
+    artifact_kind: "pwa",
+    app_slug: "hub",
+    tags: ["pwa", "hub"],
+    body_md: $body
+  }' | curl -sS --max-time 15 \
+  -X PUT "${AGENT_HUB_API_BASE_URL}/agent/artifacts/art-20261209-001" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  -d @-
 ```
 
-### 2.3 個別 Artifact PWA 用 汎用データ API（設計仕様・Cognito JWT 保護）
-個別 Artifact PWA（`/apps/ideas/` など `/apps/<app_slug>/`）が専用 Lambda を都度書かずに DynamoDB を読み書きするためのブラウザ向けエンドポイント仕様です（Authorization ヘッダーに Cognito JWT を付与）。
-- 取得・一覧: `GET ${AGENT_HUB_API_BASE_URL}/web/apps/{slug}/records` / `GET .../records/{key}`
-- 保存・更新: `PUT ${AGENT_HUB_API_BASE_URL}/web/apps/{slug}/records/{key}`（DynamoDB `PK = APP#<slug>`, `SK = DATA#<key>` に保存）
-- 削除: `DELETE ${AGENT_HUB_API_BASE_URL}/web/apps/{slug}/records/{key}`
+### 2.3 個別 Artifact PWA 用 汎用データ API（エージェント向け / ブラウザ向け）
+個別 Artifact PWA（`/apps/ideas/` など `/apps/<app_slug>/`）が専用 Lambda を都度書かずに DynamoDB（`PK = APP#<slug>, SK = DATA#<key>`）を読み書きするための共通エンドポイントです。
+
+- **ブラウザ向け（Cognito JWT 保護）**:
+  - 一覧・取得: `GET ${AGENT_HUB_API_BASE_URL}/web/apps/{slug}/records` / `GET .../records/{key}`
+  - 保存・更新: `PUT ${AGENT_HUB_API_BASE_URL}/web/apps/{slug}/records/{key}`
+  - 削除: `DELETE ${AGENT_HUB_API_BASE_URL}/web/apps/{slug}/records/{key}`
+- **エージェント向け（Bearer トークン + `allowed_apps` 検証）**:
+  - 一覧・取得・保存・削除: `/agent/apps/{slug}/records`・`/agent/apps/{slug}/records/{key}`
+
+```bash
+# 例: アイデアメモ PWA（/apps/ideas/）への未消化メモ登録（allowed_apps に "ideas" を含むトークン）
+jq -n \
+  --arg title "API エラーハンドリング改善" \
+  --arg note "ローカル作業時に backend/ の 409 Conflict 応答を確認する" \
+  --arg author "meta-muse" \
+  '{
+    title: $title,
+    note: $note,
+    status: "open",
+    author_agent: $author
+  }' | curl -sS --max-time 15 \
+  -X PUT "${AGENT_HUB_API_BASE_URL}/agent/apps/ideas/records/idea-20261209-001" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  -d @-
+
+# 例: ローカル端末で Antigravity がアイデアメモ一覧を取得
+curl -sS --max-time 15 \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  "${AGENT_HUB_API_BASE_URL}/agent/apps/ideas/records"
+```
 
 ---
 
@@ -80,7 +166,7 @@ curl -sS --max-time 15 \
 
 > [!IMPORTANT]
 > **実機確認が必要な事項（未確認）**
-> - OpenClaw CLI の正確なサブコマンド・フラグ名、および Windows デスクトップへの実行到達経路（RTX1200 VPN 経由の SSH ラッパー等）は **実機未確認** です。
+> - OpenClaw CLI の正確なサブコマンド・フラグ名、および Windows デスクトップへの実行到達経路（自宅 VPN 経由の SSH ラッパー等）は **実機未確認** です。
 > - まずは LM Studio API への直叩きは行わず、実機で CLI コマンドと到達経路を確認したうえで `.env` の `OPENCLAW_LOCAL_CLI` に確定させてください。
 
 ```bash
@@ -90,26 +176,31 @@ curl -sS --max-time 15 \
 
 ---
 
-## 4. Featherless AI OpenAI 互換 API
+## 4. Featherless AI OpenAI 互換 API（OpenClaw ローカル環境からのみ実行）
 
 > [!CAUTION]
-> 送信前に、プロンプト内に `local_only` および `private_cloud` の情報（個人情報・認証情報・ロール限定メモリ）が含まれていないことを必ず確認してください。
+> - **Featherless AI は OpenClaw（ローカル）のみから呼び出し、Antigravity（`coding`）からは直接呼び出さないでください。**
+> - 送信前に、プロンプト内に `local_only` および `private_cloud` の情報（個人情報・認証情報・ロール限定メモリ）が含まれていないことを必ず確認してください。
 
-### 4.1 チャット補完の呼び出し
+### 4.1 チャット補完の呼び出し（`jq -n` 使用例）
 ```bash
-curl -sS --max-time 120 \
+jq -n \
+  --arg model "${FEATHERLESS_DEFAULT_MODEL}" \
+  --arg sys "あなたは無検閲・大規模推論エンジンです。日本語で構造化Markdownで回答してください。" \
+  --arg user "ここに非機密（public相当）の推論依頼を入れる" \
+  '{
+    model: $model,
+    messages: [
+      {role: "system", content: $sys},
+      {role: "user", content: $user}
+    ],
+    max_tokens: 2048,
+    temperature: 0.7
+  }' | curl -sS --max-time 120 \
   -X POST "${FEATHERLESS_BASE_URL:-https://api.featherless.ai/v1}/chat/completions" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer ${FEATHERLESS_API_KEY}" \
-  -d '{
-    "model": "'"${FEATHERLESS_DEFAULT_MODEL}"'",
-    "messages": [
-      {"role": "system", "content": "あなたは無検閲・大規模推論エンジンです。日本語で構造化Markdownで回答してください。"},
-      {"role": "user", "content": "ここに非機密（public相当）の推論依頼を入れる"}
-    ],
-    "max_tokens": 2048,
-    "temperature": 0.7
-  }'
+  -d @-
 ```
 
 ---

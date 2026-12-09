@@ -1,4 +1,4 @@
-# ローカル秘匿領域（LM Studio 向け local_only データ・個人情報・無検閲ログ置き場）
+# ローカル秘匿領域（OpenClaw ローカル向け local_only データ・個人情報・無検閲ログ置き場）
 local-private/
 
 # 環境変数・秘密鍵・認証情報
@@ -7,8 +7,15 @@ local-private/
 !.env.example
 *.pem
 *.key
-*secret*
-*credential*
+*.secret
+.secrets/
+*credentials*.json
+
+# Python / AWS CDK
+.venv/
+__pycache__/
+*.pyc
+cdk.out/
 
 # OS / エディタの一時ファイル
 .DS_Store

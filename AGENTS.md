@@ -1,6 +1,6 @@
 # AGENTS.md — マルチエージェント共通憲法
 
-本リポジトリに関わるすべての AI エージェントは、作業開始前に本ファイルを遵守してください。
+本リポジトリに関わるすべての AI エージェントは、作業開始前に本ファイルを遵守してください。詳細設計の正本は [docs/architecture.md](./docs/architecture.md) です。
 
 ## 1. 基本ルール
 - **言語**: 思考メモ・成果物・コミットメッセージ・エージェント間の申し送りは原則 **日本語** で記述する（コード識別子・標準技術用語は英語可）。
@@ -13,28 +13,28 @@
 | レベル | 扱い | 保存先 | 渡してよいエージェント |
 | :--- | :--- | :--- | :--- |
 | **`public`** | 公開可能・一般技術情報・匿名化済み知識 | GitHub パブリックリポジトリ（設計・ルール・コード・テンプレート）または AWS DynamoDB | 全エージェント |
-| **`private_cloud`** | 個人専用の共通メモリ・進行中プロジェクト・非公開 Artifacts | **AWS 個人専用クラウド**（認証付き DynamoDB + 独立 PWA 群。構築前の移行期は `local-private/` へ一時退避） | 認証済みエージェント（ロール権限に応じた範囲のみ）<br>※Featherless AI には送信禁止 |
+| **`private_cloud`** | 個人専用の共通メモリ・進行中プロジェクト・非公開 Artifacts | **AWS 個人専用クラウド**（認証付き DynamoDB + 独立 PWA 群。構築前の移行期は `local-private/` へ一時退避） | 認証済みエージェント（`allowed_roles` / `allowed_apps` の範囲のみ）<br>※Featherless AI には送信禁止 |
 | **`local_only`** | **外部クラウド送信厳禁**（API キー・認証情報・VPN 詳細・実 LAN IP・クラウドにも上げたくない無検閲機密相談） | `local-private/`（`.gitignore` 除外）のみ | **OpenClaw（ローカル）のみ** |
 
 > [!WARNING]
 > **書き込み前の必須確認**
-> 本リポジトリは設計・ルール・コード管理用のパブリックリポジトリとして維持するため、個人情報・認証情報・VPN 設定詳細・LAN 内 IP・`private_cloud` / `local_only` データを Git 追跡対象へ書き込んではならない。
+> 本リポジトリは設計・ルール・コード管理用のパブリックリポジトリとして維持するため、個人情報・認証情報・VPN 設定詳細・機器型番・LAN 内 IP・`private_cloud` / `local_only` データを Git 追跡対象へ書き込んではならない。
 > 個人データや共通メモリは **AWS 個人専用クラウド**（構築前は `local-private/` へ一時退避）、外部クラウド送信不可の機密は **`local-private/`** へ隔離すること。
 
 ## 3. 4エージェントと3ロールの役割早見表
 
-エージェントは **`secretary`（秘書）**・**`coding`（コーディング・技術タスク）**・**`uncensored`（無検閲）** の3つのロールに分かれ、ロール単位でメモリの可視性を分離します。
+エージェントは **`secretary`（秘書）**・**`coding`（コーディング・技術タスク）**・**`uncensored`（無検閲）** の3つのロールに分かれ、ロール単位で可視性を分離します。
 
 | エージェント | 担当ロール | 主担当・ポジション | 実行環境 |
 | :--- | :--- | :--- | :--- |
 | **Meta Muse** | `secretary` | 個人秘書①・スマホ窓口・日常管理・外部サービス操作（外部からは Muse メール経由） | スマホアプリ（OpenClaw） |
-| **OpenClaw（ローカル）** | `secretary` / `uncensored` | 個人秘書②・ローカル無検閲相談・`local_only` 処理（LM Studio バックエンド・直叩きなし） | Windows デスクトップ（OpenClaw CLI） |
+| **OpenClaw（ローカル）** | `secretary` / `uncensored` | 個人秘書②・無検閲の統合窓口・`local_only` 処理（LM Studio バックエンド・直叩きなし） | Windows デスクトップ（OpenClaw CLI） |
 | **Antigravity** | `coding` | コーディング・AWS 基盤（CDK/Python）開発・独立 PWA 開発・API 経由の Artifacts/Memory 管理ハブ | Linux 等ワークスペース |
-| **Featherless AI** | `uncensored` | 無検閲大規模モデルによる深い推論・長文処理・創作 | クラウド OpenAI 互換 API |
+| **Featherless AI** | `uncensored` | 無検閲大規模モデルによる深い推論・長文処理・創作（**OpenClaw ローカル専用**） | クラウド OpenAI 互換 API |
 
 ## 4. タスク移譲とエージェント連携マップ（同期ファースト）
 
-タスクの移譲は **「その場で同期的に処理してもらう（同期ファースト）」** ことを基本とし、同期できない境界のみ非同期手段（Muse メール／アイデアメモ用 Artifact PWA）を使用します。
+タスクの移譲は **「その場で同期的に処理してもらう（同期ファースト）」** ことを基本とし、同期できない境界のみ非同期手段（Muse メール／アイデアメモ用 Artifact PWA `/apps/ideas/`）を使用します。
 
 ### 4.1 移譲優先順位（ルーティング基準）
 1. **機密性・外部送信可否（最優先）**
@@ -42,32 +42,34 @@
    - 個人専用の共通メモリ・非公開プロジェクト相談（`private_cloud`） → **AWS クラウド正本**で管理（ロール権限分離・Featherless AI には送信禁止）
 2. **コード実行・開発・ファイル/CLI 操作の要否（`coding`）**
    - ステートレス／自己完結タスク（新規 Artifact PWA 作成・単発スクリプト・調査） → **Antigravity（同期 CLI）**
-   - 端末ローカルに開いている進行中プロジェクトの改修 → **同期呼び出し不可**のため **アイデアメモ用 Artifact PWA（例：`/apps/ideas/`）** に記録し、人間がローカル端末で指示
+   - 端末ローカルに開いている進行中プロジェクトの改修 → **同期呼び出し不可**のため **アイデアメモ用 Artifact PWA（`/apps/ideas/`）** に記録し、人間がローカル端末で指示
 3. **無検閲・表現制約の緩和要否（`uncensored`）**
-   - 軽〜中規模の壁打ち・下書き・個人秘書業務 → **OpenClaw（ローカル・同期 CLI）**
-   - ローカルモデルの性能を超える長文・複雑な推論・高品質な創作 → **Featherless AI（同期 API）**（`public` 相当の非機密抜粋のみ送信）
+   - 窓口は **OpenClaw（ローカル・同期 CLI）** に一本化（Antigravity 等から Featherless AI を直接呼ばない）
+   - ローカルモデルの性能を超える長文・複雑な推論・高品質な創作は、**OpenClaw（ローカル）から Featherless AI（同期 API）** へ `public` 相当の非機密抜粋のみ送信して処理
 4. **日常の窓口・外部サービス操作（`secretary`）**
    - スケジュール・メール・SNS 等と連携した自律タスクや最初の相談窓口 → **Meta Muse**（他エージェントからの依頼は **Muse メール経由**）
 
-### 4.2 エージェント連携マップ
+### 4.2 エージェント連携概要（発信元 × 宛先の詳細は [docs/architecture.md](./docs/architecture.md#31-発信元--宛先-連携マトリクス) 参照）
 
 | 宛先（ロール） | 呼び出し方式 | 同期不可の境界・制約 | 受け渡し経路 |
 | :--- | :--- | :--- | :--- |
-| **OpenClaw（ローカル）**（`secretary`② / `uncensored`） | 同期 CLI 呼出（LM Studio バックエンド・直叩きなし） | Windows オフライン / 到達経路未確立時（※具体 CLI コマンド・到達経路は未確認） | OpenClaw CLI 経由でその場実行 |
-| **Featherless AI**（`uncensored` 大規模） | 同期 API（クラウド OpenAI 互換 API） | 外部クラウドのため機密送信不可 | `public` 相当の抜粋のみ送信 |
+| **OpenClaw（ローカル）**（`secretary`② / `uncensored`） | 同期 CLI 呼出（LM Studio バックエンド・直叩きなし） | Windows オフライン / 到達経路未確立時 / スマホ起点時（※具体コマンド・到達経路は未確認） | OpenClaw CLI 経由でその場実行 |
+| **Featherless AI**（`uncensored` 大規模） | 同期 API（**OpenClaw ローカルからのみ呼出**） | 外部クラウドのため機密送信不可 | `public` 相当の抜粋のみ送信 |
 | **Antigravity**（`coding`・パターン① ステートレス） | 同期 CLI 呼出 | 呼び出し元から CLI 未到達時（※実機コマンド・到達経路は未確認） | CLI 経由でその場実行 |
-| **Antigravity**（`coding`・パターン② ローカル依存） | **同期不可** | **ローカル作業ツリー・IDE 状態・ネイティブ記憶に依存** | **アイデアメモ用 Artifact PWA**（人間がローカル実行） |
+| **Antigravity**（`coding`・パターン② ローカル依存） | **同期不可** | **ローカル作業ツリー・IDE 状態・ネイティブ記憶に依存** | **`/apps/ideas/`（`/agent/apps/ideas/records` 等）** に記録しローカルで実行 |
 | **Meta Muse**（`secretary`①） | **非同期のみ** | **外部からの API 起動手段なし** | **Muse メール経由**（`local_only`・認証情報禁止） |
 
 ## 5. Artifacts / Memory 共通規約（2軸構成）
 
-- **正本（Single Source of Truth）**: 運用データ（`artifact` / `memory`）の実データ正本は **AWS DynamoDB（Markdown 本文 + メタデータ属性、構築予定）** とし、`templates/` はフォーマット定義として使用する。
-- **Artifacts（1 Artifact = 1 独立 PWA）**:
-  - Artifact は原則 **1つずつ独立インストールできる HTML ペライチ PWA（`/apps/<app-slug>/`、Android/PC 向け・iOS 対象外）** として提供し、`agent-hub` 管理画面（Artifacts / Memory の **2タブ構成**）自体も 1 つの Artifact PWA（`/apps/hub/`）とする（アイデアメモ用 `/apps/ideas/` 等のマイクロ PWA や Markdown 成果物も併用）。
+- **正本（Single Source of Truth）**: 運用データ（`artifact` / `memory`）およびアプリデータの正本は **AWS DynamoDB（構築予定）** とし、`templates/` はフォーマット定義として使用する。
+- **Artifacts（1 Artifact = 1 軽量独立 PWA）**:
+  - Artifact は原則 **1つずつ独立インストールできる軽量独立 PWA（`/apps/<app-slug>/`、`index.html` + `app.js` 分離・厳格 CSP 対応、Android/PC 向け・iOS 対象外）** として提供し、`agent-hub` 管理画面（Artifacts / Memory の **2タブ構成**）自体も 1 つの Artifact PWA（`/apps/hub/`）とする。
+  - Artifact にも `role_scopes`（未指定時は `["shared"]`）を適用し、Memory と同じ Authorizer でロール可視性を制御する。
+  - 個別 PWA 汎用データ API としてブラウザ向け `/web/apps/{slug}/records` に加え、エージェント向け `/agent/apps/{slug}/records`（`allowed_apps` 制御）を提供する。
 - **Memory（ロール別可視性・ネイティブ委譲・履歴保護）**:
   - `role_scopes`（`shared` / `secretary` / `coding` / `uncensored`）で可視性を分離し、許可外ロールのメモリは API 層で遮断する。
   - **プロジェクト固有のコーディング記憶は Antigravity ネイティブの仕組みへ委譲** し、`agent-hub` の `coding` メモリにはプロジェクト横断の最小限の方針のみを置く。
-  - 運用時は **承認なし自動保存 ＋ 履歴スナップショット自動退避（`version` 楽観ロック・ロール制限）** により事後ロールバック可能とする。
+  - REST API は `POST`（新規作成）と `PUT`（`expected_version` 指定更新）に分離し、更新時は `TransactWriteItems` で旧版を `VER#<6桁ゼロ埋め>`（**TTL 約 3 ヶ月〔90日〕** で自動整理）へ退避して管理画面 PWA から非破壊ロールバック可能とする。
 - **必須メタデータ（YAML frontmatter / DynamoDB 属性共通）**:
-  - `id`, `type` (`artifact` / `memory`), `title`, `author_agent`, `status`, `sensitivity` (`public` / `private_cloud` / `local_only`), `role_scopes` (`memory` 時), `tier` (`memory` 任意), `version` (`memory` 推奨), `artifact_kind` (`artifact` 推奨), `app_slug` (`pwa` 時), `related_ids`, `tags`, `created_at`, `updated_at`
+  - `id`, `type` (`artifact` / `memory`), `title`, `author_agent`, `status`, `sensitivity` (`public` / `private_cloud` / `local_only`), `role_scopes` (`memory` 必須 / `artifact` 任意), `tier` (`memory` 任意), `version` (`memory` 推奨), `artifact_kind` (`artifact` 推奨), `app_slug` (`pwa` 時), `related_ids`, `tags`, `created_at`, `updated_at`
 - **転記禁止**: `local_only` の内容を GitHub や AWS クラウドへ転記しない。また `private_cloud` の内容を GitHub パブリックリポジトリや Featherless AI へ転記・送信しない。

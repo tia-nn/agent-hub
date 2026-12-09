@@ -5,6 +5,7 @@ title: 成果物タイトルをここに記述
 author_agent: antigravity
 status: draft
 sensitivity: private_cloud
+role_scopes: [shared]
 artifact_kind: doc
 # app_slug: my-app-slug  # artifact_kind: pwa の場合は /apps/<app_slug>/ に対応するスラッグを指定
 related_ids: []
@@ -16,7 +17,8 @@ updated_at: YYYY-MM-DDTHH:MM:SS+09:00
 <!--
   本テンプレートの frontmatter 項目（および本文 Markdown）は、
   AWS DynamoDB 登録時のメタデータ属性・body_md としても共通利用します。
-  - artifact_kind: pwa（1 Artifact = 1 独立 PWA、Android/PC 向け・iOS 対象外）/ doc（Markdown 成果物）
+  - role_scopes: 未指定時は ["shared"]。ロール限定したい場合は ["secretary"] / ["coding"] / ["uncensored"] 等を指定
+  - artifact_kind: pwa（1 Artifact = 1 軽量独立 PWA、index.html + app.js 分離構成・インライン <script> 禁止・厳格 CSP 対応、Android/PC 向け・iOS 対象外）/ doc（Markdown 成果物）
   - app_slug: artifact_kind が pwa のときに指定（例: hub -> /apps/hub/, ideas -> /apps/ideas/）
   - sensitivity: public（GitHub 公開可）/ private_cloud（AWS 個人クラウド限定）/ local_only（local-private/ のみ）
   - GitHub パブリックリポジトリの artifacts/ にコミットする場合は、必ず sensitivity: public にすること。
