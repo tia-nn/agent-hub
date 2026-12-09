@@ -1,6 +1,6 @@
 # Featherless AI（無検閲大規模モデル）用設定・呼び出しガイド
 
-Featherless AI はクラウド上の OpenAI 互換 API（`https://api.featherless.ai/v1`）を通じて、**`uncensored` ロールにおける大規模オープンウェイト／無検閲モデルの推論**を担当します（ステートレス運用）。
+Featherless AI はクラウド上の OpenAI 互換 API（`https://api.featherless.ai/v1`）を通じて、**`uncensored` ロールにおける大規模オープンウェイト／無検閲モデルの推論**を **同期 API** で担当します（ステートレス運用）。OpenClaw（ローカル / LM Studio バックエンド）では性能・コンテキスト長が不足する非機密タスクの受け皿です。
 
 ---
 
@@ -30,6 +30,6 @@ Antigravity 等から Featherless AI API を呼び出す際、`messages` の先�
 - **Featherless AI には AWS `agent-hub` API のトークンを渡さず**、呼び出し元が `public` 相当に匿名化・抜粋した課題のみをプロンプトとして渡すこと。
 
 ### 出力時の Artifacts / Memory 化ルール
-- **個人専用の再利用成果物・無検閲メモリ（`private_cloud`）**: 呼び出し元が AWS 個人専用クラウド（DynamoDB `/agent/artifacts` または `role_scopes: ["uncensored"]` の `/agent/memories`：構築後）へ保存し、管理画面 PWA（`/apps/hub/`）から確認・ロールバック管理する（構築前は `local-private/artifacts/` へ退避）。
+- **個人専用の再利用成果物・無検閲メモリ（`private_cloud`）**: 呼び出し元が AWS 個人専用クラウド（DynamoDB `/agent/artifacts` または `role_scopes: ["uncensored"]` の `/agent/memories`：構築後）へ保存し、管理画面 PWA（`/apps/hub/`、2タブ構成）から確認・ロールバック管理する（構築前は `local-private/artifacts/` へ退避）。
 - **公開可能な汎用ナレッジ（`public`）**: `templates/artifact.md` に沿って `artifacts/YYYYMMDD_<slug>.md` として保存するか、AWS DynamoDB へ `sensitivity: public` で登録する。
 - いずれの場合も `author_agent` には `featherless-ai` を設定し、GitHub へコミットする場合は `sensitivity: public` の範囲内であることを必ず確認する。

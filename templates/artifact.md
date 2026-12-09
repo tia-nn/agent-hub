@@ -17,7 +17,7 @@ updated_at: YYYY-MM-DDTHH:MM:SS+09:00
   本テンプレートの frontmatter 項目（および本文 Markdown）は、
   AWS DynamoDB 登録時のメタデータ属性・body_md としても共通利用します。
   - artifact_kind: pwa（1 Artifact = 1 独立 PWA、Android/PC 向け・iOS 対象外）/ doc（Markdown 成果物）
-  - app_slug: artifact_kind が pwa のときに指定（例: hub -> /apps/hub/）
+  - app_slug: artifact_kind が pwa のときに指定（例: hub -> /apps/hub/, ideas -> /apps/ideas/）
   - sensitivity: public（GitHub 公開可）/ private_cloud（AWS 個人クラウド限定）/ local_only（local-private/ のみ）
   - GitHub パブリックリポジトリの artifacts/ にコミットする場合は、必ず sensitivity: public にすること。
 -->
@@ -34,7 +34,7 @@ updated_at: YYYY-MM-DDTHH:MM:SS+09:00
 具体的な設計、調査結果、手順、PWA の URL・データキー設計などを記述します。
 
 ## 次のアクション
-- [ ] 未決事項や他ロールへ引き継ぐべき事項があれば記載
+- [ ] 未決事項や今後の作業メモがあれば記載
 
 ## 参照元
-- 関連する Handoff や Memory ID、参考リンク（機密レベルに応じた情報のみ）
+- 関連する Memory ID、関連 Artifact ID、参考リンク（機密レベルに応じた情報のみ）

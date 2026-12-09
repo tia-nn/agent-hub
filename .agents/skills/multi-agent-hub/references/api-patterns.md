@@ -1,6 +1,6 @@
-# API 呼び出し・同期コマンドリファレンス
+# API・CLI 呼び出し・同期コマンドリファレンス
 
-本ドキュメントは `multi-agent-hub` スキルから参照する、`curl` / `git` / `gh` を使った実行パターン集です。
+本ドキュメントは `multi-agent-hub` スキルから参照する、`curl` / OpenClaw CLI / `git` / `gh` を使った実行パターン集です。
 
 ---
 
@@ -64,70 +64,28 @@ curl -sS --max-time 15 \
     "artifact_kind": "pwa",
     "app_slug": "hub",
     "tags": ["pwa", "hub"],
-    "body_md": "# agent-hub 管理画面\n\nArtifacts / Memory / Handoffs の 3タブ統合 PWA。"
+    "body_md": "# agent-hub 管理画面\n\nArtifacts / Memory の 2タブ統合 PWA。"
   }'
 ```
 
-### 2.3 Handoff の登録・状態確認（`target_role` ベース）
-```bash
-# 自ロール宛ての未処理（pending）Handoff 確認
-curl -sS --max-time 15 \
-  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
-  "${AGENT_HUB_API_BASE_URL}/agent/handoffs?target_role=coding&status=pending"
-
-# ロールまたぎ Handoff の起票（限定メモリは丸ごと入れず必要要約のみ記載）
-curl -sS --max-time 15 \
-  -X POST "${AGENT_HUB_API_BASE_URL}/agent/handoffs" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
-  -d '{
-    "id": "ho-20261209-001",
-    "title": "予定確認の依頼",
-    "author_agent": "antigravity",
-    "target_role": "secretary",
-    "target_agent": "meta-muse",
-    "status": "pending",
-    "sensitivity": "private_cloud",
-    "related_ids": [],
-    "tags": ["handoff"],
-    "body_md": "## 依頼内容\n来週の空き時間候補を整理してください。"
-  }'
-```
-
-### 2.4 個別 Artifact PWA 用 汎用データ API（設計仕様・Cognito JWT 保護）
-個別 Artifact PWA（`/apps/<app_slug>/`）が専用 Lambda を都度書かずに DynamoDB を読み書きするためのブラウザ向けエンドポイント仕様です（Authorization ヘッダーに Cognito JWT を付与）。
+### 2.3 個別 Artifact PWA 用 汎用データ API（設計仕様・Cognito JWT 保護）
+個別 Artifact PWA（`/apps/ideas/` など `/apps/<app_slug>/`）が専用 Lambda を都度書かずに DynamoDB を読み書きするためのブラウザ向けエンドポイント仕様です（Authorization ヘッダーに Cognito JWT を付与）。
 - 取得・一覧: `GET ${AGENT_HUB_API_BASE_URL}/web/apps/{slug}/records` / `GET .../records/{key}`
 - 保存・更新: `PUT ${AGENT_HUB_API_BASE_URL}/web/apps/{slug}/records/{key}`（DynamoDB `PK = APP#<slug>`, `SK = DATA#<key>` に保存）
 - 削除: `DELETE ${AGENT_HUB_API_BASE_URL}/web/apps/{slug}/records/{key}`
 
 ---
 
-## 3. LM Studio（Windows デスクトップ）OpenAI 互換 API
+## 3. OpenClaw（ローカル / LM Studio バックエンド）同期 CLI 呼び出し
 
-同一 LAN 内、または RTX1200 L2TP/IPsec VPN 経由で Windows 端末へ接続します。
+> [!IMPORTANT]
+> **実機確認が必要な事項（未確認）**
+> - OpenClaw CLI の正確なサブコマンド・フラグ名、および Windows デスクトップへの実行到達経路（RTX1200 VPN 経由の SSH ラッパー等）は **実機未確認** です。
+> - まずは LM Studio API への直叩きは行わず、実機で CLI コマンドと到達経路を確認したうえで `.env` の `OPENCLAW_LOCAL_CLI` に確定させてください。
 
-### 3.1 疎通確認・ロード済みモデル一覧の取得
 ```bash
-curl -sS --max-time 5 \
-  -H "Authorization: Bearer ${LM_STUDIO_API_KEY:-lm-studio}" \
-  "${LM_STUDIO_BASE_URL}/models"
-```
-※タイムアウトや接続拒否になる場合：Windows 側で `lms server start --bind 0.0.0.0` が起動しているか、Windows ファイアウォールで LAN/VPN サブネットが許可されているか、VPN が接続済みかを確認してください。
-
-### 3.2 チャット補完の呼び出し
-```bash
-curl -sS --max-time 120 \
-  -X POST "${LM_STUDIO_BASE_URL}/chat/completions" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer ${LM_STUDIO_API_KEY:-lm-studio}" \
-  -d '{
-    "model": "'"${LM_STUDIO_DEFAULT_MODEL}"'",
-    "messages": [
-      {"role": "system", "content": "あなたは個人秘書②兼 無検閲ローカルアシスタントです。日本語で結論ファースト・構造化Markdownで回答してください。"},
-      {"role": "user", "content": "ここに依頼内容を入れる"}
-    ],
-    "temperature": 0.7
-  }'
+# プレースホルダー例（実際のコマンド・引数は実機確認後に確定）
+# ${OPENCLAW_LOCAL_CLI} <subcommand> "<prompt>"
 ```
 
 ---
@@ -156,21 +114,12 @@ curl -sS --max-time 120 \
 
 ---
 
-## 5. `git` / `gh` によるリポジトリ同期・暫定フォールバック運用
+## 5. `git` / `gh` によるリポジトリ同期
 
-### 5.1 リポジトリ同期
 ```bash
+# 最新リポジトリの同期
 git pull --rebase
-```
 
-### 5.2 Meta Muse からの Issue 経由ハンドオフ確認（AWS 構築前・非機密フォールバック時）
-```bash
-# 未対応の Issue 一覧を確認
+# Issue / PR の確認（公開リポジトリ上の開発管理用）
 gh issue list --repo "${AGENT_HUB_REPO}" --state open
-
-# 特定 Issue の詳細確認
-gh issue view <ISSUE_NUMBER> --repo "${AGENT_HUB_REPO}"
-
-# 処理完了後の報告コメントとクローズ（公開可能な成果物のみ言及）
-gh issue close <ISSUE_NUMBER> --repo "${AGENT_HUB_REPO}" --comment "対応完了しました。成果物: artifacts/YYYYMMDD_<slug>.md"
 ```

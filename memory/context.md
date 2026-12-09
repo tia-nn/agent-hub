@@ -10,7 +10,7 @@ tier: core
 version: 1
 tags: [memory, context, policy]
 created_at: 2026-12-09T15:50:00+09:00
-updated_at: 2026-12-09T17:10:00+09:00
+updated_at: 2026-12-09T17:50:00+09:00
 ---
 
 # 全エージェント共通コンテキスト（公開・基本方針）
@@ -21,14 +21,14 @@ updated_at: 2026-12-09T17:10:00+09:00
 > 実名・認証情報・自宅IP・VPN設定詳細・`local_only` 相談は絶対に GitHub や外部クラウドへ書かず、`local-private/` のみに隔離してください。
 
 ## 現在の運用体制（3ロール × 4エージェント）
-- **`secretary`（秘書ロール）**: **Meta Muse**（日常の個人秘書①・外部サービス連携・スマホ窓口） / **LM Studio**（個人秘書②・ローカル完結）
-- **`coding`（コーディングロール）**: **Antigravity**（コーディング・AWS 基盤 CDK/Python 開発・独立 PWA 開発・API/CLI ハブ。個別プロジェクト記憶は Antigravity ネイティブ機能へ委譲）
-- **`uncensored`（無検閲ロール）**: **LM Studio**（ローカル無検閲・`local_only` 担当） / **Featherless AI**（大規模モデル推論・`public` 相当の非機密抜粋のみ）
+- **`secretary`（秘書ロール）**: **Meta Muse**（個人秘書①・外部サービス連携・Muse メール窓口） / **OpenClaw（ローカル）**（個人秘書②・LM Studio バックエンド・同期 CLI）。※秘書ロールのシステムプロンプトは OpenClaw の Identity / Soul に委譲。
+- **`coding`（コーディングロール）**: **Antigravity**（ステートレス作業は同期 CLI、ローカルプロジェクト改修はアイデアメモ Artifact PWA 経由で人間が実行。個別プロジェクト記憶は Antigravity ネイティブ機能へ委譲）
+- **`uncensored`（無検閲ロール）**: **OpenClaw（ローカル）**（`local_only` 担当・同期 CLI、LM Studio 直叩きなし） / **Featherless AI**（大規模モデル推論・`public` 相当の非機密抜粋のみ）
 
 ## 進行中の共通目標
 - AWS 完結の個人専用基盤（AWS CDK Python + Lambda Python + API Gateway + DynamoDB + S3/CloudFront 独立 PWA 群 + Cognito）の構築
-- 1 Artifact = 1 独立 PWA（管理画面 `/apps/hub/` 含む、Android/PC 向け・iOS 対象外）の運用確立
-- ロール別 Memory（`shared` / `secretary` / `coding` / `uncensored`、承認なし自動保存＋履歴ロールバック）とロールまたぎ Handoffs の定着
+- 2軸構成の定着：1 Artifact = 1 独立 PWA（2タブ管理画面 `/apps/hub/`、アイデアメモ `/apps/ideas/` 等、Android/PC 向け・iOS 対象外）＋ ロール別 Memory（承認なし自動保存＋履歴ロールバック）
+- 同期ファーストの連携（API / CLI 同期実行を基本とし、Meta Muse へは Muse メール、ローカル依存改修はアイデアメモ PWA を使用）
 
 ## 共通の好み・スタイル
 - 言語はすべて日本語を基本とする（コード識別子・技術用語は英語可）
