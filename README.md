@@ -7,8 +7,8 @@
 > [!CAUTION]
 > **パブリックリポジトリ運用の絶対ルール（3層分離）**
 > 本リポジトリ（GitHub）は **設計・ルール・テンプレート・IaC/API/PWA コードを管理するパブリックリポジトリ** として維持します。
-> - **個人情報・個人の共通メモリ・非公開 Artifacts（`private_cloud`）** は GitHub に置かず、**AWS 個人専用クラウド（DynamoDB + 個人認証付き独立 PWA 群：構築予定）** で管理してください（構築前は `local-private/` へ一時退避）。
-> - **認証情報・API キー・VPN 設定詳細・LAN 内 IP・外部クラウドにも上げない無検閲相談（`local_only`）** は、必ず `.gitignore` 除外の **`local-private/`** 配下のみに保存してください。
+> - **個人情報・個人の共通メモリ・非公開 Artifacts・無検閲／極秘相談（クレデンシャル除く：`private_cloud`）** は GitHub に置かず、**AWS 個人専用クラウド（DynamoDB + 個人認証付き独立 PWA 群：構築予定）** で管理してください（構築前は `local-private/` へ一時退避）。
+> - **クレデンシャル・接続秘匿情報（API キー・パスワード・秘密鍵・VPN 設定詳細・LAN 内 IP 等：`local_only`）** は、必ず `.gitignore` 除外の **`.env` / `local-private/`** のみに保存し、外部へ送信しないでください。
 
 ---
 
@@ -17,7 +17,7 @@
 - **3エージェント・3ロールとバックエンド境界**:
   - `secretary`（Meta Muse / OpenClaw ローカル）、`coding`（Antigravity）、`uncensored`（OpenClaw ローカル）
   - 秘書・無検閲ロールのペルソナ／システムプロンプトは **OpenClaw 側の Identity / Soul** に委譲します。
-  - **OpenClaw（ローカル）** は同じ Identity / Soul のまま、通常モード（**LM Studio**）と大規模非機密向けのパワーアップモード（**Featherless AI** バックエンド、`public` のみ・新規セッション必須）を使い分けます（Antigravity から Featherless AI を直接呼び出しません）。
+  - **OpenClaw（ローカル）** は同じ Identity / Soul のまま、通常モード（**LM Studio**）と大規模推論向けのパワーアップモード（**Featherless AI** バックエンド、クレデンシャル〔`local_only`〕送信禁止・極秘相談等の `private_cloud` は送信可）を使い分けます（Antigravity から Featherless AI を直接呼び出しません）。
 - **2軸（Artifacts / Memory）**:
   - **Artifacts**: **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離構成・厳格 CSP 対応、Android/PC 向け・**iOS 対象外**）。管理画面 `/apps/hub/`（2タブ構成）やアイデアメモ `/apps/ideas/` も独立 PWA として配信し、`role_scopes` で可視性を制御します。
   - **Memory**: `role_scopes` で可視性を分離し、`POST`/`PUT` 分離・`expected_version` 楽観ロック・履歴退避（`VER#000001`、**TTL 約 3 ヶ月**）・非破壊ロールバックで保護します（個別プロジェクト記憶は Antigravity ネイティブ機能へ委譲）。
@@ -70,7 +70,7 @@ cp .env.example .env
 ```
 
 ### 2. ローカル秘匿領域の準備
-外部送信不可の個人秘書データ・認証関連メモ・無検閲相談ログ（および AWS 構築前の一時退避データ）を扱う場合は、`local-private/` ディレクトリを作成して利用します（Git 追跡対象外）。
+クレデンシャル・認証メモ（`local_only`）および AWS 構築前の一時退避データを扱う場合は、`local-private/` ディレクトリを作成して利用します（Git 追跡対象外）。
 
 ```bash
 mkdir -p local-private/artifacts local-private/memory

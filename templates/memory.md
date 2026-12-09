@@ -19,7 +19,7 @@ updated_at: YYYY-MM-DDTHH:MM:SS+09:00
   - role_scopes: ["shared"] / ["secretary"] / ["coding"] / ["uncensored"]（必須・可視性分離）
   - tier: core（常時読込） / on_demand（必要時のみ読込）
   - version: 楽観ロック用整数（新規作成は 1。更新時は expected_version を指定し、旧版は VER#000001 形式で TTL 約 3 ヶ月〔90日〕退避）
-  - sensitivity: public（GitHub 公開可）/ private_cloud（AWS 個人クラウド限定）/ local_only（local-private/ のみ）
+  - sensitivity: public（GitHub 公開可）/ private_cloud（AWS 個人クラウド限定）/ local_only（クレデンシャル・接続秘匿情報等、local-private/ のみ）
   - 個別プロジェクト固有のコーディング記憶は Antigravity ネイティブ機能へ委譲し、ここには横断方針のみを記録してください。
 -->
 

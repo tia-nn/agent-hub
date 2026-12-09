@@ -7,7 +7,7 @@ OpenClaw（ローカル）は Windows デスクトップ上で動作し、**`sec
 > - 秘書ロールおよび無検閲ロールのアイデンティティ・振る舞い（システムプロンプト）は **OpenClaw 側の Identity / Soul** に委譲しており、`agent-hub` 側では別人格のシステムプロンプトを定義しません。
 > - 推論バックエンドとして以下の 2 モードを使い分けます（いずれも **OpenClaw CLI / OpenClaw 経由** で利用し、LM Studio API への直叩きはまず行いません）：
 >   1. **通常モード（LM Studio バックエンド）**: ローカル LLM によるオフライン／プライバシー完全保護・`local_only` 対応。
->   2. **パワーアップモード（Featherless AI バックエンド）**: 同じ Identity / Soul を持ったまま、ローカル GPU で動かない大規模モデル・長文処理・高品質な創作を行うクラウド推論モード（`public` 相当の非機密のみ）。
+>   2. **パワーアップモード（Featherless AI バックエンド）**: 同じ Identity / Soul を持ったまま、ローカル GPU で動かない大規模モデル・長文処理・高品質な創作を行うクラウド推論モード（クレデンシャル〔`local_only`〕を除く極秘相談・無検閲推論に対応）。
 
 ---
 
@@ -18,7 +18,7 @@ OpenClaw（ローカル）は Windows デスクトップ上で動作し、**`sec
   - `role_scopes` が `shared` / `secretary` / `uncensored` の Memory / Artifact（`private_cloud` 範囲のみ）。
   - `allowed_apps` の範囲（例：`["ideas"]`）で `/agent/apps/{slug}/records` へ記録・参照可能。
 - **`local_only` セッションの絶対原則**:
-  - 認証情報・秘密鍵・自宅ネットワーク詳細・外部クラウドへ出さない無検閲相談（`local_only`）を扱う際は、AWS クラウドや GitHub・パワーアップモード（Featherless AI）・外部サービスへ一切送信せず、`local-private/` 内で完結させます。
+  - 認証情報・パスワード・秘密鍵・自宅ネットワーク詳細（`local_only`）を扱う際は、AWS クラウドや GitHub・パワーアップモード（Featherless AI）・外部サービスへ一切送信せず、`local-private/` 内で完結させます。
 
 ---
 
@@ -39,14 +39,14 @@ Antigravity 等の他端末（Linux 等）から呼び出す場合は、**OpenCl
 ローカル LLM（LM Studio）の文脈長や推論能力を超える長文分析・複雑な思考実験・高品質な創作を行う場合、OpenClaw（ローカル）を **パワーアップモード（Featherless AI バックエンド：`https://api.featherless.ai/v1`）** で動作させます（Antigravity 等から Featherless AI を直接呼び出すことはしません）。
 
 ### 必ず守るべき 4 つのガードレール
-1. **送信可能範囲は `public` 相当のみ**:
-   - 外部クラウド API であるため、**`local_only` および `private_cloud` に該当する個人情報・共通メモリ・認証情報・自宅ネットワーク情報は絶対に送信しない**。
-   - AWS `agent-hub` API のトークンは渡さず、`public` 相当に匿名化・抜粋した内容のみを入力とする。
-2. **セッション分離（途中切替の禁止）**:
-   - `local_only` や `private_cloud` を扱った通常セッション（LM Studio）の**途中からバックエンドを Featherless AI へ切り替えない**（過去の会話履歴ごと外部クラウドへ送信されるのを防ぐため）。
-   - パワーアップモードは必ず **新規セッション** として起動する。
+1. **送信可能範囲（クレデンシャル以外は送信可）**:
+   - `public` および **`private_cloud`（クレデンシャルを含まない極秘相談・無検閲相談・個人文脈）** はそのまま送信可。
+   - API キー・パスワード・秘密鍵・AWS `agent-hub` API トークン・自宅 VPN/LAN 詳細（**`local_only`**）は絶対に送信しない。
+2. **セッション切替ルール**:
+   - クレデンシャルを扱っていない通常セッション（LM Studio）であれば、**セッション途中でパワーアップモード（Featherless AI）へ切り替えてもよい**。
+   - **クレデンシャル（`local_only`）を扱ったセッションからの途中切替は禁止**（認証情報が履歴経由で外部クラウドへ送られるのを防ぐため）。
 3. **Identity / Soul の衛生管理**:
-   - 通常モードとパワーアップモードで同じ Identity / Soul を共有するため、**Identity / Soul ファイルには性格・口調・振る舞い（非機密）のみを記述**し、実名・住所・連絡先・認証情報・個人データ本体は絶対に直書きせず `local-private/` や AWS DynamoDB へ分離する。
+   - 個人の好み・背景・振る舞いは Identity / Soul に記載してよいが、**クレデンシャル（API キー・パスワード・認証情報）は絶対に直書きしない**。
 4. **出力の保存先（`author_agent: openclaw-local`）**:
    - 個人専用の再利用成果物・無検閲メモリ（`private_cloud`）として保存する場合は、OpenClaw（ローカル）自身の `uncensored` 権限トークンを用いて AWS 個人専用クラウド（`/agent/artifacts` または `role_scopes: ["uncensored"]` の `/agent/memories`）へ保存する（構築前は `local-private/artifacts/` へ退避）。
    - 公開可能な汎用ナレッジ（`public`）なら [templates/artifact.md](../templates/artifact.md) に沿って `artifacts/YYYYMMDD_<slug>.md` または DynamoDB へ保存する。

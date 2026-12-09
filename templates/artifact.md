@@ -20,7 +20,7 @@ updated_at: YYYY-MM-DDTHH:MM:SS+09:00
   - role_scopes: 未指定時は ["shared"]。ロール限定したい場合は ["secretary"] / ["coding"] / ["uncensored"] 等を指定
   - artifact_kind: pwa（1 Artifact = 1 軽量独立 PWA、index.html + app.js 分離構成・インライン <script> 禁止・厳格 CSP 対応、Android/PC 向け・iOS 対象外）/ doc（Markdown 成果物）
   - app_slug: artifact_kind が pwa のときに指定（例: hub -> /apps/hub/, ideas -> /apps/ideas/）
-  - sensitivity: public（GitHub 公開可）/ private_cloud（AWS 個人クラウド限定）/ local_only（local-private/ のみ）
+  - sensitivity: public（GitHub 公開可）/ private_cloud（AWS 個人クラウド限定）/ local_only（クレデンシャル・接続秘匿情報等、local-private/ のみ）
   - GitHub パブリックリポジトリの artifacts/ にコミットする場合は、必ず sensitivity: public にすること。
 -->
 

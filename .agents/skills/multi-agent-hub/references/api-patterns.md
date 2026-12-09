@@ -162,7 +162,7 @@ curl -sS --max-time 15 \
 
 ---
 
-## 3. OpenClaw（ローカル / LM Studio バックエンド）同期 CLI 呼び出し
+## 3. OpenClaw（ローカル）同期 CLI 呼び出し
 
 > [!IMPORTANT]
 > **実機確認が必要な事項（未確認）**
@@ -181,14 +181,15 @@ curl -sS --max-time 15 \
 > [!CAUTION]
 > - 通常は OpenClaw（ローカル）側のバックエンド切替（切替仕様は実機未確認）で利用する想定であり、以下は OpenClaw 側での疎通検証やスクリプト連携用の参考コマンドです。
 > - **Antigravity（`coding`）からは直接呼び出さないでください。**
-> - 送信前には、プロンプト内に `local_only` および `private_cloud` の情報が含まれていないこと（`public` 相当のみ）、および通常セッションの途中切替ではなく **新規セッション** であることを必ず確認してください。
+> - 送信前には、プロンプト内に `local_only`（クレデンシャル・API キー・AWS トークン・自宅 VPN/LAN 詳細）が含まれていないこと、およびクレデンシャルを扱ったセッションからの途中切替でないことを確認してください（クレデンシャルを含まない `private_cloud` の極秘相談等は送信可）。
 
 ### 4.1 チャット補完の呼び出し（`jq -n` 使用例）
 ```bash
+# ※ --arg sys は疎通確認用の仮メッセージ（実運用では OpenClaw の Identity / Soul を使用）
 jq -n \
   --arg model "${FEATHERLESS_DEFAULT_MODEL}" \
   --arg sys "あなたは無検閲・大規模推論エンジンです。日本語で構造化Markdownで回答してください。" \
-  --arg user "ここに非機密（public相当）の推論依頼を入れる" \
+  --arg user "ここに推論依頼を入れる（クレデンシャル等 local_only は含めない）" \
   '{
     model: $model,
     messages: [

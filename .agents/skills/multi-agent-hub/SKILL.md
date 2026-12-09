@@ -17,8 +17,8 @@ description: >-
 タスクの移譲やファイル・API への書き込みを行う前に、必ず以下を確認する。
 
 1. **機密レベル (`sensitivity`) の判定**:
-   - `local_only`: 認証情報、API キー、VPN/LAN 実設定、外部クラウド送信不可の無検閲相談 → **GitHub 追跡・AWS 送信・外部 AI 送信・Muse メール送信すべて禁止**。必ず `local-private/` のみで扱い、推論先は **OpenClaw（ローカル）** に固定する。
-   - `private_cloud`: 個人専用のロール別共通メモリ・非公開 Artifacts・アプリデータ → **AWS 個人専用クラウド（構築予定）** に保存する（構築前は `local-private/` へ一時退避）。**GitHub パブリックリポジトリへの保存は禁止**。
+   - `local_only`: クレデンシャル・API キー・パスワード・秘密鍵・VPN/LAN 実設定専用 → **GitHub 追跡・AWS 送信・Featherless AI 送信・Muse メール送信すべて禁止**。必ず `.env` / `local-private/` のみで扱い、推論先は **OpenClaw（ローカル / LM Studio）** に固定する。
+   - `private_cloud`: 個人専用のロール別共通メモリ・非公開 Artifacts・無検閲／極秘相談（クレデンシャル除く）・アプリデータ → **AWS 個人専用クラウド（構築予定）** に保存する（構築前は `local-private/` へ一時退避）。**GitHub パブリックリポジトリへの保存は禁止**（OpenClaw パワーアップモード〔Featherless AI〕への送信は可）。
    - `public`: 公開リポジトリ（`agent-hub`）保存可。
 2. **ロール境界 (`role_scopes`)・アプリ権限 (`allowed_apps`)・ネイティブ委譲**:
    - Memory（必須）および Artifact（任意・未指定時 `["shared"]`）は `role_scopes`（`shared` / `secretary` / `coding` / `uncensored`）で可視性が分離される。許可外ロールの限定データを参照・改変しない。
@@ -32,8 +32,8 @@ description: >-
 
 ## 2. 移譲判定手順（Antigravity 起点・同期ファースト）
 
-1. **外部クラウド送信不可・認証情報あり (`local_only`)** → **OpenClaw（ローカル）** へ OpenClaw CLI で同期呼出（LM Studio 直叩きなし、結果は `local-private/` へ）。
-2. **無検閲・表現制約緩和が必要 (`uncensored`)** → すべて **OpenClaw（ローカル）** へ OpenClaw CLI で同期移譲する（**Antigravity から Featherless AI を直接呼ばない**。大規模非機密時は OpenClaw 側が同一 Identity/Soul のパワーアップモード〔Featherless AI バックエンド、`public` のみ・新規セッション〕で処理する）。
+1. **クレデンシャル・自宅ネットワーク設定あり (`local_only`)** → **OpenClaw（ローカル / LM Studio）** へ OpenClaw CLI で同期呼出（LM Studio 直叩きなし、結果は `local-private/` へ）。
+2. **無検閲・表現制約緩和が必要 (`uncensored`)** → すべて **OpenClaw（ローカル）** へ OpenClaw CLI で同期移譲する（**Antigravity から Featherless AI を直接呼ばない**。大規模推論時は OpenClaw 側が同一 Identity/Soul のパワーアップモード〔Featherless AI バックエンド、`local_only` 送信禁止〕で処理する）。
 3. **コーディング・開発 (`coding`)**:
    - **パターン ①（ステートレス／自己完結）**: 新規独立 PWA や単発スクリプト・調査 → そのまま同期実行し、必要に応じて AWS へ登録。
    - **パターン ②（ローカルワークスペース依存）**: 未開の別ローカルプロジェクト改修メモを残す場合 → `/agent/apps/ideas/records`（構築前は `local-private/`）へ記録し、対象プロジェクトを開いた際に確認・実行。
