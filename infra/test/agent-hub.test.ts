@@ -1,0 +1,106 @@
+import * as cdk from "aws-cdk-lib";
+import { Match, Template } from "aws-cdk-lib/assertions";
+import { AgentHubStack } from "../lib/agent-hub-stack";
+
+describe("AgentHubStack", () => {
+  let template: Template;
+
+  beforeAll(() => {
+    const app = new cdk.App();
+    const stack = new AgentHubStack(app, "TestAgentHubStack", {
+      env: { account: "111122223333", region: "ap-northeast-1" },
+      cognitoDomainPrefix: "agent-hub-test-domain",
+    });
+    template = Template.fromStack(stack);
+  });
+
+  test("Cognito User Pool でセルフサインアップ無効かつ TOTP MFA 必須であること", () => {
+    template.hasResourceProperties("AWS::Cognito::UserPool", {
+      AdminCreateUserConfig: {
+        AllowAdminCreateUserOnly: true,
+      },
+      MfaConfiguration: "ON",
+      EnabledMfas: ["SOFTWARE_TOKEN_MFA"],
+    });
+  });
+
+  test("DynamoDB テーブルがオンデマンド・TTL 有効・GSI1 付きであること", () => {
+    template.hasResourceProperties("AWS::DynamoDB::Table", {
+      TableName: "agent-hub-items",
+      BillingMode: "PAY_PER_REQUEST",
+      TimeToLiveSpecification: {
+        AttributeName: "ttl",
+        Enabled: true,
+      },
+      GlobalSecondaryIndexes: Match.arrayWith([
+        Match.objectLike({
+          IndexName: "GSI1",
+          KeySchema: [
+            { AttributeName: "GSI1PK", KeyType: "HASH" },
+            { AttributeName: "GSI1SK", KeyType: "RANGE" },
+          ],
+        }),
+      ]),
+    });
+  });
+
+  test("S3 バケットでパブリックアクセスブロックが全面有効であること", () => {
+    template.hasResourceProperties("AWS::S3::Bucket", {
+      PublicAccessBlockConfiguration: {
+        BlockPublicAcls: true,
+        BlockPublicPolicy: true,
+        IgnorePublicAcls: true,
+        RestrictPublicBuckets: true,
+      },
+    });
+  });
+
+  test("CloudFront に厳格 CSP（script-src 'self' 等）が設定されていること", () => {
+    const policies = template.findResources(
+      "AWS::CloudFront::ResponseHeadersPolicy"
+    );
+    const values = Object.values(policies);
+    expect(values.length).toBeGreaterThanOrEqual(1);
+
+    const csp =
+      values[0].Properties.ResponseHeadersPolicyConfig.SecurityHeadersConfig
+        .ContentSecurityPolicy.ContentSecurityPolicy;
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("script-src 'self'");
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("https://*.execute-api.ap-northeast-1.amazonaws.com");
+  });
+
+  test("API Gateway HTTP API の CORS でワイルドカード '*' が許可されていないこと", () => {
+    const apis = template.findResources("AWS::ApiGatewayV2::Api");
+    const values = Object.values(apis);
+    expect(values.length).toBe(1);
+
+    const allowOrigins: unknown[] =
+      values[0].Properties.CorsConfiguration.AllowOrigins;
+    expect(allowOrigins.length).toBe(1);
+    expect(allowOrigins).not.toContain("*");
+  });
+
+  test("CloudWatch Logs の保持期間（14日）が API/Authorizer 双方に設定されていること", () => {
+    template.resourcePropertiesCountIs(
+      "AWS::Logs::LogGroup",
+      { RetentionInDays: 14 },
+      2
+    );
+  });
+
+  test("/web/{proxy+} と /agent/{proxy+} のルートおよび Authorizer が定義されていること", () => {
+    for (const method of ["GET", "POST", "PUT", "DELETE"]) {
+      template.hasResourceProperties("AWS::ApiGatewayV2::Route", {
+        RouteKey: `${method} /web/{proxy+}`,
+        AuthorizationType: "JWT",
+      });
+      template.hasResourceProperties("AWS::ApiGatewayV2::Route", {
+        RouteKey: `${method} /agent/{proxy+}`,
+        AuthorizationType: "CUSTOM",
+      });
+    }
+  });
+});

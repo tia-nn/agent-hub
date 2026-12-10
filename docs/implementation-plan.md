@@ -63,8 +63,8 @@ Lambda は **Python 標準ライブラリ ＋ 組み込み `boto3` のみ**（�
 - `infra/test/`：CDK Assertions テスト。
 
 ### 完了条件（検証ゲート）
-- [ ] `npx cdk synth` がエラーなく完了すること。
-- [ ] CDK Assertions テストで以下を自動検証できること：
+- [x] `npx cdk synth` がエラーなく完了すること。
+- [x] CDK Assertions テストで以下を自動検証できること：
   - Cognito セルフサインアップ無効化
   - S3 パブリックアクセスブロック ON
   - 厳格 CSP ヘッダー設定
