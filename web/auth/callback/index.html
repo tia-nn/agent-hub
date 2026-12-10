@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ログイン処理中 - agent-hub</title>
+  <link rel="stylesheet" href="/apps/hub/style.css">
+</head>
+<body class="callback-body">
+  <main class="callback-card">
+    <h1>agent-hub</h1>
+    <p id="callback-status">ログイン処理を完了しています...</p>
+    <p id="callback-error" class="error-text" hidden></p>
+    <a id="callback-retry" class="btn btn-primary" href="/apps/hub/" hidden>管理画面へ戻る</a>
+  </main>
+  <script src="/shared/auth.js" defer></script>
+  <script src="/auth/callback/callback.js" defer></script>
+</body>
+</html>

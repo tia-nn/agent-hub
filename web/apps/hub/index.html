@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0f172a">
+  <title>agent-hub 管理画面</title>
+  <link rel="manifest" href="/apps/hub/manifest.webmanifest">
+  <link rel="icon" type="image/png" href="/apps/hub/icons/icon-192.png">
+  <link rel="stylesheet" href="/apps/hub/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <h1>agent-hub</h1>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="管理タブ">
+      <button id="tab-btn-artifacts" class="tab-btn active" role="tab" aria-selected="true" data-tab="artifacts" type="button">Artifacts</button>
+      <button id="tab-btn-memories" class="tab-btn" role="tab" aria-selected="false" data-tab="memories" type="button">Memory</button>
+    </nav>
+    <div class="topbar-actions">
+      <button id="btn-refresh" class="btn btn-ghost" type="button" hidden>再読込</button>
+      <button id="btn-login" class="btn btn-primary" type="button" hidden>ログイン</button>
+      <button id="btn-logout" class="btn btn-ghost" type="button" hidden>ログアウト</button>
+    </div>
+  </header>
+
+  <div id="toast-banner" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <main id="auth-gate" class="auth-gate" hidden>
+    <section class="auth-card">
+      <h2>個人専用 agent-hub へログイン</h2>
+      <p>Cognito（PKCE + TOTP MFA）で認証して Artifacts と Memory を管理します。</p>
+      <button id="btn-gate-login" class="btn btn-primary btn-lg" type="button">Cognito でログイン</button>
+    </section>
+  </main>
+
+  <main id="app-main" class="workspace" hidden>
+    <!-- Artifacts タブ -->
+    <section id="panel-artifacts" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-artifacts">
+      <div class="toolbar">
+        <div class="filters">
+          <select id="artifact-role-filter" aria-label="ロールフィルタ">
+            <option value="">全ロール</option>
+            <option value="shared">shared</option>
+            <option value="secretary">secretary</option>
+            <option value="coding">coding</option>
+            <option value="uncensored">uncensored</option>
+          </select>
+          <select id="artifact-kind-filter" aria-label="種別フィルタ">
+            <option value="">全種別</option>
+            <option value="pwa">独立 PWA</option>
+            <option value="doc">Markdown Doc</option>
+          </select>
+          <input id="artifact-search" type="search" placeholder="タイトル・ID・タグ検索..." aria-label="Artifact 検索">
+        </div>
+        <button id="btn-new-artifact" class="btn btn-primary" type="button">＋ 新規 Artifact</button>
+      </div>
+
+      <div class="split-pane">
+        <div id="artifact-list" class="item-list" aria-label="Artifact 一覧"></div>
+        <article id="artifact-detail" class="detail-pane">
+          <p class="empty-hint">左の一覧から Artifact を選択するか、「新規 Artifact」から登録してください。</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Memory タブ -->
+    <section id="panel-memories" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-memories" hidden>
+      <div class="toolbar">
+        <div class="filters">
+          <div class="role-pills" id="memory-role-pills" role="group" aria-label="ロール別フィルタ">
+            <button type="button" class="pill active" data-role="">すべて</button>
+            <button type="button" class="pill" data-role="shared">shared</button>
+            <button type="button" class="pill" data-role="secretary">secretary</button>
+            <button type="button" class="pill" data-role="coding">coding</button>
+            <button type="button" class="pill" data-role="uncensored">uncensored</button>
+          </div>
+          <select id="memory-status-filter" aria-label="ステータスフィルタ">
+            <option value="">全ステータス</option>
+            <option value="active">active</option>
+            <option value="draft">draft</option>
+            <option value="archived">archived</option>
+          </select>
+          <input id="memory-search" type="search" placeholder="タイトル・ID・タグ検索..." aria-label="Memory 検索">
+        </div>
+        <button id="btn-new-memory" class="btn btn-primary" type="button">＋ 新規 Memory</button>
+      </div>
+
+      <div class="split-pane">
+        <div id="memory-list" class="item-list" aria-label="Memory 一覧"></div>
+        <article id="memory-detail" class="detail-pane">
+          <p class="empty-hint">左の一覧から Memory を選択するか、「新規 Memory」から作成してください。</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <!-- 編集 / 作成モーダル -->
+  <dialog id="editor-dialog" class="modal">
+    <form id="editor-form" method="dialog" class="modal-form">
+      <header class="modal-header">
+        <h2 id="editor-title">編集</h2>
+        <button id="btn-editor-close" class="btn btn-ghost" type="button" aria-label="閉じる">✕</button>
+      </header>
+      <div id="editor-fields" class="modal-body"></div>
+      <p id="editor-error" class="error-text" hidden></p>
+      <footer class="modal-footer">
+        <button id="btn-editor-cancel" class="btn btn-ghost" type="button">キャンセル</button>
+        <button id="btn-editor-submit" class="btn btn-primary" type="submit">保存</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- 履歴プレビュー・ロールバックモーダル -->
+  <dialog id="versions-dialog" class="modal modal-wide">
+    <div class="modal-form">
+      <header class="modal-header">
+        <h2 id="versions-title">更新履歴（TTL 90日）</h2>
+        <button id="btn-versions-close" class="btn btn-ghost" type="button" aria-label="閉じる">✕</button>
+      </header>
+      <div id="versions-body" class="modal-body"></div>
+      <footer class="modal-footer">
+        <button id="btn-versions-done" class="btn btn-ghost" type="button">閉じる</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <script src="/shared/vendor/marked.min.js" defer></script>
+  <script src="/shared/vendor/purify.min.js" defer></script>
+  <script src="/shared/auth.js" defer></script>
+  <script src="/apps/hub/app.js" defer></script>
+</body>
+</html>
