@@ -56,18 +56,28 @@ export class AgentHubStack extends Stack {
       sources.unshift(s3deploy.Source.asset(webDir));
     }
 
-    // アプリシェル更新を即反映させるため no-cache を付与する
+    // アプリシェル更新を即反映させるため no-cache を付与し、
+    // 別 Private リポジトリから個別デプロイした /apps/<slug>/ を消さないよう prune: false とする
     new s3deploy.BucketDeployment(this, "WebDeployment", {
       destinationBucket: web.bucket,
       sources,
       distribution: web.distribution,
       distributionPaths: ["/*"],
       cacheControl: [s3deploy.CacheControl.noCache()],
+      prune: false,
     });
 
     new CfnOutput(this, "CloudFrontUrl", {
       value: `https://${web.distribution.distributionDomainName}`,
       description: "独立 PWA 配信ベース URL",
+    });
+    new CfnOutput(this, "WebBucketName", {
+      value: web.bucket.bucketName,
+      description: "独立 PWA 配信用 S3 バケット名（個別 s3 sync デプロイ用）",
+    });
+    new CfnOutput(this, "DistributionId", {
+      value: web.distribution.distributionId,
+      description: "CloudFront Distribution ID（個別 Invalidation 用）",
     });
     new CfnOutput(this, "ApiBaseUrl", {
       value: api.httpApi.apiEndpoint,

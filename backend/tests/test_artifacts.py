@@ -25,8 +25,23 @@ class ArtifactApiTests(unittest.TestCase):
         )
         return res["statusCode"], json.loads(res["body"])
 
-    def test_default_role_scopes_and_pwa_validation(self) -> None:
-        # role_scopes 未指定時は ["shared"] が補完される
+    def test_required_role_scopes_and_pwa_validation(self) -> None:
+        # role_scopes 未指定時は 400 で拒否される（うっかり shared 公開を防止）
+        code_missing, _ = self._call(
+            make_agent_event(
+                "POST",
+                "/agent/artifacts",
+                {
+                    "id": "art-20261209-missing-role",
+                    "title": "ロール未指定",
+                    "author_agent": "antigravity",
+                    "artifact_kind": "doc",
+                },
+            )
+        )
+        self.assertEqual(code_missing, 400)
+
+        # role_scopes を明示指定すれば登録成功する
         code, body = self._call(
             make_agent_event(
                 "POST",
@@ -35,6 +50,7 @@ class ArtifactApiTests(unittest.TestCase):
                     "id": "art-20261209-001",
                     "title": "管理画面 PWA",
                     "author_agent": "antigravity",
+                    "role_scopes": ["shared"],
                     "artifact_kind": "pwa",
                     "app_slug": "hub",
                     "body_md": "# Hub",
@@ -54,6 +70,7 @@ class ArtifactApiTests(unittest.TestCase):
                     "id": "art-20261209-002",
                     "title": "壊れた PWA",
                     "author_agent": "antigravity",
+                    "role_scopes": ["coding"],
                     "artifact_kind": "pwa",
                 },
             )

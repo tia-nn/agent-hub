@@ -23,9 +23,12 @@
   - **Memory**: `role_scopes` で可視性を分離し、`POST`/`PUT` 分離・`expected_version` 楽観ロック・履歴退避（`VER#000001`、**TTL 約 3 ヶ月**）・非破壊ロールバックで保護します（個別プロジェクト記憶は Antigravity ネイティブ機能へ委譲）。
   - **アプリ汎用データ API**: ブラウザ向け `/web/apps/{slug}/records` に加え、エージェント向け `/agent/apps/{slug}/records`（`allowed_apps` 制御）を提供します。
 
-設計全体の正本・共通ルール・連携マトリクスは以下のドキュメントを参照してください。
+設計全体の正本・共通ルール・個別概念ガイドは以下のドキュメントを参照してください。
 - **共通憲法**: [AGENTS.md](./AGENTS.md)
 - **全体設計書（正本）**: [docs/architecture.md](./docs/architecture.md)
+- **エージェント間タスク移譲の仕組みと基準**: [docs/agent-delegation.md](./docs/agent-delegation.md)
+- **Artifacts の仕組み**: [docs/artifacts.md](./docs/artifacts.md)
+- **Memory の仕組み**: [docs/memory.md](./docs/memory.md)
 
 ---
 
@@ -38,7 +41,11 @@ agent-hub/
 ├── .gitignore                        # local-private/ や .env、.venv/ 等を除外
 ├── .env.example                      # 環境変数テンプレート（実値・実IP・実トークンは記載禁止）
 ├── docs/
-│   └── architecture.md               # 全体設計書（正本：連携マトリクス・AWS・PWA・セキュリティ）
+│   ├── architecture.md               # 全体設計書（正本：連携マトリクス・AWS・PWA・セキュリティ）
+│   ├── agent-delegation.md           # エージェント間タスク移譲の仕組みと基準
+│   ├── artifacts.md                  # Artifacts（軽量独立 PWA / doc・汎用データ API）の仕組み
+│   ├── memory.md                     # Memory（ロール可視性・楽観ロック・履歴/ロールバック）の仕組み
+│   └── implementation-plan.md        # AWS 個人専用クラウド 実装プラン
 ├── agents/
 │   ├── antigravity.md                # Antigravity（coding）用運用ガイド
 │   ├── meta-muse.md                  # Meta Muse（secretary）用連携ガイド（Identity/Soul 委譲）

@@ -79,7 +79,7 @@ jq -n \
   - `POST ${AGENT_HUB_API_BASE_URL}/web/memories/{id}/rollback`（指定バージョンの内容を `version + 1` の新版として復元）
 
 ### 2.2 Artifact の新規作成（`POST`）・更新（`PUT`）
-Artifact にも `role_scopes`（未指定時は `["shared"]`）を指定でき、Memory と同様にロール可視性が強制されます。
+Artifact でも `role_scopes` の指定が必須です（うっかり全ロール共有になるのを防ぐため）。Memory と同様にロール可視性が強制されます。
 
 ```bash
 # Artifact の新規登録（例：独立 PWA を管理画面 /apps/hub/ に登録する場合）

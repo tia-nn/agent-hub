@@ -37,7 +37,7 @@ Lambda は **Python 標準ライブラリ ＋ 組み込み `boto3` のみ**（�
   - `PUT /agent/memories/{id}`、`PUT /web/memories/{id}`（`expected_version` 楽観ロック、`TransactWriteItems` で旧版を `VER#<6桁ゼロ埋め>`・TTL 約 90 日で退避、競合時は `409 Conflict`）
   - `GET /web/memories/{id}/versions`（履歴一覧）
   - `POST /web/memories/{id}/rollback`（非破壊ロールバック：`version + 1` で新版として復元）
-- `backend/src/handlers/artifacts.py`：`GET / POST / PUT`（`role_scopes` 未指定時は `["shared"]` を強制付与）。
+- `backend/src/handlers/artifacts.py`：`GET / POST / PUT`（`role_scopes` 必須指定でうっかり共有を防止）。
 - `backend/src/handlers/app_records.py`：`/web/apps/{slug}/records[/{key}]`・`/agent/apps/{slug}/records[/{key}]`（`allowed_apps` 検証）の `GET / PUT / DELETE`。
 - `backend/tests/`：`pytest`（＋モック）による単体テスト。
 

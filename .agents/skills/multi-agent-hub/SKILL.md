@@ -21,7 +21,7 @@ description: >-
    - `private_cloud`: 個人専用のロール別共通メモリ・非公開 Artifacts・無検閲／極秘相談（クレデンシャル除く）・アプリデータ → **AWS 個人専用クラウド（構築予定）** に保存する（構築前は `local-private/` へ一時退避）。**GitHub パブリックリポジトリへの保存は禁止**（OpenClaw パワーアップモード〔Featherless AI〕への送信は可）。
    - `public`: 公開リポジトリ（`agent-hub`）保存可。
 2. **ロール境界 (`role_scopes`)・アプリ権限 (`allowed_apps`)・ネイティブ委譲**:
-   - Memory（必須）および Artifact（任意・未指定時 `["shared"]`）は `role_scopes`（`shared` / `secretary` / `coding` / `uncensored`）で可視性が分離される。許可外ロールの限定データを参照・改変しない。
+   - Memory および Artifact（いずれも **必須**）は `role_scopes`（`shared` / `secretary` / `coding` / `uncensored`）で可視性が分離される。許可外ロールの限定データを参照・改変しない。
    - 個別 PWA データ（`/agent/apps/{slug}/records`）はトークンに紐づく `allowed_apps` の範囲内のみ操作する。
    - **個別プロジェクト固有のコーディング記憶は Antigravity ネイティブの仕組みへ委譲** し、`agent-hub` の `coding` メモリには複数プロジェクト横断の最小限の方針のみを置く。
    - Memory 更新時は **`POST`（新規）と `PUT`（`expected_version` 指定）を使い分け**、DynamoDB 履歴退避（`VER#000001`・TTL 約 3 ヶ月）による事後ロールバック可能性を保つ。
@@ -57,7 +57,7 @@ description: >-
 - **独立 PWA Artifact（`artifact_kind: pwa`）**:
   - `/apps/<app_slug>/`（Android / PC Chrome 等向け・**iOS 対象外**）として構築し、管理画面 PWA（`/apps/hub/`、2タブ構成）から一覧・起動できるようにする。
   - 厳格な CSP（`script-src 'self'`）に適合させるため、**`index.html` + `app.js` 分離構成（インライン `<script>` 禁止）** とし、Markdown 描画時は必ず **`DOMPurify`** を通す。
-- **AWS 個人専用クラウド構築済みの場合**: `private_cloud` / `public` な Memory や Artifact メタデータは API 経由で DynamoDB へ登録・更新する（Artifact でロール限定したい場合は `role_scopes` を指定）。
+- **AWS 個人専用クラウド構築済みの場合**: `private_cloud` / `public` な Memory や Artifact メタデータは API 経由で DynamoDB へ登録・更新する（Artifact でも必ず `role_scopes` を明示指定する）。非公開 PWA のソースコードは Public `agent-hub` に置かず、ロール別 Private リポジトリから `infra/scripts/deploy_pwa.sh` で個別デプロイする。
 - **AWS 構築前、または `local_only` の場合**: [templates/artifact.md](../../../templates/artifact.md) / [templates/memory.md](../../../templates/memory.md) に沿って `local-private/artifacts/` または `local-private/memory/` へ保存する。
 - **GitHub へ公開してよい設計・汎用資料（`public`）のみ**: `artifacts/YYYYMMDD_<slug>.md` としてリポジトリへ保存する。
 
@@ -67,5 +67,5 @@ description: >-
 
 - [ ] `git status` で `.env` や `local-private/` が追跡対象に入っていないこと。
 - [ ] `git diff` に個人情報・キー・IP アドレス・機器型番・`private_cloud` データが含まれていないこと。
-- [ ] Artifact / Memory の必須メタデータ項目（`id`, `type`, `title`, `author_agent`, `status`, `sensitivity`, `role_scopes`〔memory 必須 / artifact 任意〕等）が埋まっていること。
+- [ ] Artifact / Memory の必須メタデータ項目（`id`, `type`, `title`, `author_agent`, `status`, `sensitivity`, `role_scopes`〔必須〕等）が埋まっていること。
 - [ ] CLI / API 呼び出しを行った場合、終了コード・HTTP ステータスおよび応答内容が正常であること。

@@ -2,6 +2,13 @@
 
 本ドキュメントは、**Antigravity**・**Meta Muse**・**OpenClaw（ローカル）** の3エージェント（OpenClaw ローカルは通常：**LM Studio** / パワーアップ：**Featherless AI** の2バックエンド構成）を **3つのロール（`secretary` / `coding` / `uncensored`）** と **2つの軸（Artifacts / Memory）** に沿って、**同期ファースト**で安全かつ効率的に連携させるための正本設計書です。
 
+> [!TIP]
+> **トピック別の詳細ガイド**
+> 本設計書から 3 つの主要概念を切り出して整理したドキュメントも参照できます。
+> - **エージェント間タスク移譲の仕組みと基準**: [docs/agent-delegation.md](./agent-delegation.md)
+> - **Artifacts の仕組み**: [docs/artifacts.md](./artifacts.md)
+> - **Memory の仕組み**: [docs/memory.md](./memory.md)
+
 ---
 
 ## 1. システム全体アーキテクチャ
@@ -197,7 +204,7 @@ DynamoDB は **1 アイテム最大 400KB**（日本語 Markdown でおおよそ
   - `id`（例：`art-20261209-001`, `mem-profile-001`）
   - `type`（`artifact` / `memory`）
   - `title`, `body_md`, `status`, `sensitivity`（`public` / `private_cloud`）
-  - `role_scopes`（**Memory 必須 / Artifact 任意〔未指定時は `["shared"]`〕**: `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]`）
+  - `role_scopes`（**Memory・Artifact とも必須**〔うっかり全ロール共有を防止〕: `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]`）
   - `author_agent`, `tags`（List/Set）, `created_at`, `updated_at`（ISO 8601）
   - **Memory 用属性**: `tier`（`core` / `on_demand`）, `version`（楽観ロック用整数）
   - **Artifact 用属性**: `artifact_kind`（`pwa` / `doc`）, `app_slug`（`pwa` 時の `/apps/<app_slug>/` 識別子）, `related_ids`（関連 Artifact/Memory ID 配列）
@@ -238,6 +245,7 @@ https://<cloudfront-domain>/
 #### 独立インストールと DB 連携の仕組み
 - **CloudFront Function によるサブディレクトリ `index.html` 補完**: S3 OAC（REST エンドポイント）構成では `/apps/<slug>/` へのアクセス時に S3 が自動で `index.html` を補完しないため、**CloudFront Function（Viewer Request）で `/apps/<slug>`・`/apps/<slug>/`・`/auth/callback` 等を `.../index.html` へリライト** して配信する。
 - **独立マニフェスト＆ Service Worker**: 各 `/apps/<app-slug>/manifest.webmanifest` で `id`・`start_url`・`scope` を自身のパスに限定し、`sw.js` も各サブパス配下で独立登録することで、Android / PC（Chrome 等）上でそれぞれ別のアプリとしてホーム画面・デスクトップへインストールできます（※**iOS 端末はサポート対象外**）。
+- **非公開 Artifact PWA のソース分離・個別デプロイ運用**: Public リポジトリ（`agent-hub`）には基盤コードと汎用 PWA（`/apps/hub/` 等）のみを置き、非公開・ロール限定の個人用 PWA は **ロール別の Private リポジトリ** で管理します。CDK の `BucketDeployment` は `prune: false` とし、Private リポジトリ側は `infra/scripts/deploy_pwa.sh`（`aws s3 sync --delete --cache-control no-cache` ＋ CloudFront Invalidation）で `/apps/<app-slug>/` 単位に個別デプロイします（必要に応じて推測困難な `app_slug` を採用し、HTML/JS 内に機密文言を書かない）。
 - **汎用 DynamoDB データ API（ブラウザ・エージェント共通バックエンド）**: 個別 Artifact PWA（`/apps/ideas/` 等）が専用 Lambda を毎回書かなくても DB 連携できるよう、共通 DynamoDB 処理（`PK = APP#<slug>, SK = DATA#<key>`）へアクセスする 2 系統のエンドポイントを提供します。
   - ブラウザ向け（Cognito JWT 保護）: `/web/apps/{slug}/records`・`/web/apps/{slug}/records/{key}`
   - エージェント向け（Bearer トークン + `allowed_apps` 検証）: `/agent/apps/{slug}/records`・`/agent/apps/{slug}/records/{key}`
@@ -288,7 +296,7 @@ https://<cloudfront-domain>/
 
 | 軸 | 主な役割 | 更新パターン | 特徴・設計上の取り決め |
 | :--- | :--- | :--- | :--- |
-| **Artifacts** | 調査結果・設計書・**軽量独立 PWA アプリ** 等の永続成果物 | 作成（`POST`）・更新（`PUT`） | **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離・`/apps/hub/` 2タブ管理画面、`/apps/ideas/` アイデアメモ含む）＋ 必要に応じて Markdown ドキュメント。`role_scopes`（未指定時 `["shared"]`）で可視性を制御 |
+| **Artifacts** | 調査結果・設計書・**軽量独立 PWA アプリ** 等の永続成果物 | 作成（`POST`）・更新（`PUT`） | **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離・`/apps/hub/` 2タブ管理画面、`/apps/ideas/` アイデアメモ含む）＋ 必要に応じて Markdown ドキュメント。`role_scopes`（必須）で可視性を制御し、非公開 PWA ソースはロール別 Private リポジトリから個別デプロイ |
 | **Memory** | エージェントが前提として読む「今の状態・好み・進行中方針」 | **上書き更新**（トピック別短文を維持） | `role_scopes` で可視性分離。**承認なし自動保存 ＋ 履歴（6桁ゼロ埋め・TTL 約 3 ヶ月）・`POST`/`PUT` 分離・楽観ロック・非破壊ロールバック** で保護。個別プロジェクト記憶は Antigravity ネイティブに委譲 |
 
 #### Memory ロール可視性（`role_scopes`）× 機密レベル（`sensitivity`）マトリクス
@@ -321,7 +329,7 @@ https://<cloudfront-domain>/
 | `author_agent` | 必須 | `antigravity` / `meta-muse` / `openclaw-local` / `user` |
 | `status` | 必須 | `draft` / `active` / `archived` |
 | `sensitivity` | 必須 | `public` / `private_cloud` / `local_only` |
-| `role_scopes` | memory 必須<br>artifact 任意 | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]`（artifact 未指定時は `["shared"]`） |
+| `role_scopes` | 必須 | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]`（Memory・Artifact とも明示指定必須） |
 | `tier` | memory 任意 | `core`（常時読込） / `on_demand`（必要時のみ読込） |
 | `version` | memory 推奨 | 整数（`1, 2, 3...` 楽観ロック・履歴管理用） |
 | `artifact_kind` | artifact 推奨 | `pwa`（軽量独立 PWA） / `doc`（Markdown 成果物） |

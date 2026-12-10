@@ -40,7 +40,7 @@ Antigravity は本マルチエージェント基盤における **`coding` ロ�
 
 1. **AWS 個人専用クラウド API（構築後）**
    - `.env` の `AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` を用い、`curl` + `jq` で呼び出す（構築前は `local-private/` に保存）。
-   - Memory 更新時は `POST`（新規）と `PUT`（`expected_version` 指定）を使い分ける。Artifact 登録時は必要に応じて `role_scopes` を指定する（未指定時は `["shared"]`）。
+   - Memory 更新時は `POST`（新規）と `PUT`（`expected_version` 指定）を使い分ける。Artifact 登録時は必ず `role_scopes` を明示指定する（未指定は `400`）。非公開 PWA のソースはロール別 Private リポジトリで管理し、`infra/scripts/deploy_pwa.sh` で個別デプロイする。
    - ローカル改修依頼の確認・完了反映には `/agent/apps/ideas/records` を利用する。
 2. **OpenClaw（ローカル）を呼ぶとき（同期 CLI）**
    - `local_only` 相談や、無検閲・表現制約緩和が必要な推論（大規模推論時は OpenClaw 側のパワーアップモード〔Featherless AI バックエンド〕を使用）の窓口として **OpenClaw CLI 経由で同期呼び出し** する（LM Studio 直叩きなし、`.env` の `OPENCLAW_LOCAL_CLI` を使用。具体コマンド・到達経路は実機未確認）。

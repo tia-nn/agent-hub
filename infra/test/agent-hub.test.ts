@@ -103,4 +103,12 @@ describe("AgentHubStack", () => {
       });
     }
   });
+
+  test("WebDeployment が prune: false かつ個別デプロイ用 Outputs が出力されること", () => {
+    template.hasResourceProperties("Custom::CDKBucketDeployment", {
+      Prune: false,
+    });
+    template.hasOutput("WebBucketName", {});
+    template.hasOutput("DistributionId", {});
+  });
 });

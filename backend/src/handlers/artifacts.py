@@ -122,7 +122,7 @@ def create_artifact(
     event: dict[str, Any],
     now_fn: Callable[[], int] | None = None,
 ) -> dict[str, Any]:
-    """Artifact を新規登録する（role_scopes 未指定時は ['shared']）。"""
+    """Artifact を新規登録する（うっかり全ロール共有を防ぐため role_scopes は必須）。"""
     try:
         body = parse_json_body(event)
     except ValueError as exc:
@@ -133,9 +133,7 @@ def create_artifact(
     author_agent = validate_non_empty_str(body.get("author_agent"), "author_agent", 128)
     status = validate_status(body.get("status"), default="active")
     sensitivity = validate_sensitivity(body.get("sensitivity"), default="private_cloud")
-    role_scopes = validate_role_scopes(
-        body.get("role_scopes"), required=False, default=["shared"]
-    )
+    role_scopes = validate_role_scopes(body.get("role_scopes"), required=True)
     artifact_kind = validate_artifact_kind(body.get("artifact_kind"), default="doc")
 
     app_slug: str | None = None

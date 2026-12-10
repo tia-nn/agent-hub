@@ -62,12 +62,12 @@
 - **正本（Single Source of Truth）**: 運用データ（`artifact` / `memory`）およびアプリデータの正本は **AWS DynamoDB（構築予定）** とし、`templates/` はフォーマット定義として使用する。
 - **Artifacts（1 Artifact = 1 軽量独立 PWA）**:
   - Artifact は原則 **1つずつ独立インストールできる軽量独立 PWA（`/apps/<app-slug>/`、`index.html` + `app.js` 分離・厳格 CSP 対応、Android/PC 向け・iOS 対象外）** として提供し、`agent-hub` 管理画面（Artifacts / Memory の **2タブ構成**）自体も 1 つの Artifact PWA（`/apps/hub/`）とする。
-  - Artifact にも `role_scopes`（未指定時は `["shared"]`）を適用し、Memory と同じ Authorizer でロール可視性を制御する。
+  - Artifact にも `role_scopes`（**必須**・うっかり `shared` 公開を防止）を適用し、Memory と同じ Authorizer でロール可視性を制御する。非公開 Artifact PWA のソースコードは Public リポジトリへ置かず、ロール別 Private リポジトリから `infra/scripts/deploy_pwa.sh`（`aws s3 sync`）で個別デプロイする（CDK `BucketDeployment` は `prune: false`）。
   - 個別 PWA 汎用データ API としてブラウザ向け `/web/apps/{slug}/records` に加え、エージェント向け `/agent/apps/{slug}/records`（`allowed_apps` 制御）を提供する。
 - **Memory（ロール別可視性・ネイティブ委譲・履歴保護）**:
   - `role_scopes`（`shared` / `secretary` / `coding` / `uncensored`）で可視性を分離し、許可外ロールのメモリは API 層で遮断する。
   - **プロジェクト固有のコーディング記憶は Antigravity ネイティブの仕組みへ委譲** し、`agent-hub` の `coding` メモリにはプロジェクト横断の最小限の方針のみを置く。
   - REST API は `POST`（新規作成）と `PUT`（`expected_version` 指定更新）に分離し、更新時は `TransactWriteItems` で旧版を `VER#<6桁ゼロ埋め>`（**TTL 約 3 ヶ月〔90日〕** で自動整理）へ退避して管理画面 PWA から非破壊ロールバック可能とする。
 - **必須メタデータ（YAML frontmatter / DynamoDB 属性共通）**:
-  - `id`, `type` (`artifact` / `memory`), `title`, `author_agent`, `status`, `sensitivity` (`public` / `private_cloud` / `local_only`), `role_scopes` (`memory` 必須 / `artifact` 任意), `tier` (`memory` 任意), `version` (`memory` 推奨), `artifact_kind` (`artifact` 推奨), `app_slug` (`pwa` 時), `related_ids`, `tags`, `created_at`, `updated_at`
+  - `id`, `type` (`artifact` / `memory`), `title`, `author_agent`, `status`, `sensitivity` (`public` / `private_cloud` / `local_only`), `role_scopes`（必須）, `tier` (`memory` 任意), `version` (`memory` 推奨), `artifact_kind` (`artifact` 推奨), `app_slug` (`pwa` 時), `related_ids`, `tags`, `created_at`, `updated_at`
 - **転記禁止**: `local_only`（クレデンシャル等）の内容を GitHub・AWS・Featherless AI・Muse メールへ転記・送信しない。また `private_cloud` の内容を GitHub パブリックリポジトリへ転記しない。

@@ -246,7 +246,21 @@ class MotoIntegrationTests(unittest.TestCase):
         ddb = boto3.client("dynamodb", **_AWS_KWARGS)
         _create_table(ddb)
 
-        # Artifact 登録（role_scopes デフォルト ["shared"]）
+        # Artifact 登録（role_scopes 未指定は 400、明示指定で 201）
+        code_missing_role, _ = self._call_app(
+            ddb,
+            make_agent_event(
+                "POST",
+                "/agent/artifacts",
+                {
+                    "id": "art-moto-missing-role",
+                    "title": "ロール未指定",
+                    "author_agent": "antigravity",
+                },
+            ),
+        )
+        self.assertEqual(code_missing_role, 400)
+
         code_art, body_art = self._call_app(
             ddb,
             make_agent_event(
@@ -256,13 +270,14 @@ class MotoIntegrationTests(unittest.TestCase):
                     "id": "art-moto-001",
                     "title": "アイデアメモ PWA",
                     "author_agent": "antigravity",
+                    "role_scopes": ["coding"],
                     "artifact_kind": "pwa",
                     "app_slug": "ideas",
                 },
             ),
         )
         self.assertEqual(code_art, 201)
-        self.assertEqual(body_art["item"]["role_scopes"], ["shared"])
+        self.assertEqual(body_art["item"]["role_scopes"], ["coding"])
 
         # AppRecords CRUD と allowed_apps 遮断
         code_put, _ = self._call_app(
