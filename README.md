@@ -53,7 +53,7 @@ agent-hub/
 ├── memory/
 │   └── context.md                    # 公開・汎用の基本方針コンテキスト（実データは AWS 管理）
 ├── artifacts/                        # 公開可能な汎用成果物
-├── infra/                            # （構築予定）AWS CDK（Python）によるインフラ定義
+├── infra/                            # （構築予定）AWS CDK（TypeScript）によるインフラ定義
 ├── backend/                          # （構築予定）AWS Lambda（Python）API・Authorizer
 └── web/                              # （構築予定）S3 + CloudFront 配信用独立 PWA 群（/apps/hub/ 等）
 ```
@@ -96,4 +96,4 @@ ln -s <path-to-agent-hub>/.agents/skills/multi-agent-hub ~/.gemini/config/skills
 ```
 
 ### 5. AWS 個人専用クラウドの構築（予定）
-`infra/`（AWS CDK Python）・`backend/`（Lambda Python）・`web/`（独立 PWA 群・管理画面 `/apps/hub/`）を順次実装・デプロイし、Cognito 認証付き PWA およびロール・アプリ権限分離されたエージェント用 HTTP API（`.env` の `AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN`）を有効化します。設計詳細は [docs/architecture.md](./docs/architecture.md) を参照してください。
+`infra/`（AWS CDK TypeScript）・`backend/`（Lambda Python）・`web/`（独立 PWA 群・管理画面 `/apps/hub/`）を順次実装・デプロイし、Cognito 認証付き PWA およびロール・アプリ権限分離されたエージェント用 HTTP API（`.env` の `AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN`）を有効化します。設計詳細は [docs/architecture.md](./docs/architecture.md) を参照してください。

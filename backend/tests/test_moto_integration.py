@@ -1,0 +1,310 @@
+"""実 boto3 クライアント + moto による DynamoDB / SSM 統合テスト。"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import unittest
+
+try:
+    import boto3
+    from moto import mock_aws
+
+    HAS_MOTO = True
+except ImportError:
+    HAS_MOTO = False
+
+    def mock_aws(obj):  # type: ignore[no-redef]
+        return obj
+
+
+import app
+import authorizer
+from common.ddb import from_ddb_item, to_ddb_item
+from fakes import make_agent_event, make_web_event
+from handlers.memories import HISTORY_TTL_SECONDS
+
+_AWS_KWARGS = {
+    "region_name": "ap-northeast-1",
+    "aws_access_key_id": "testing",
+    "aws_secret_access_key": "testing",
+    "aws_session_token": "testing",
+}
+_TABLE_NAME = "agent-hub-items"
+
+
+def _create_table(ddb: object) -> None:
+    """設計どおりのシングルテーブル（PK/SK + GSI1）を作成する。"""
+    ddb.create_table(  # type: ignore[attr-defined]
+        TableName=_TABLE_NAME,
+        BillingMode="PAY_PER_REQUEST",
+        AttributeDefinitions=[
+            {"AttributeName": "PK", "AttributeType": "S"},
+            {"AttributeName": "SK", "AttributeType": "S"},
+            {"AttributeName": "GSI1PK", "AttributeType": "S"},
+            {"AttributeName": "GSI1SK", "AttributeType": "S"},
+        ],
+        KeySchema=[
+            {"AttributeName": "PK", "KeyType": "HASH"},
+            {"AttributeName": "SK", "KeyType": "RANGE"},
+        ],
+        GlobalSecondaryIndexes=[
+            {
+                "IndexName": "GSI1",
+                "KeySchema": [
+                    {"AttributeName": "GSI1PK", "KeyType": "HASH"},
+                    {"AttributeName": "GSI1SK", "KeyType": "RANGE"},
+                ],
+                "Projection": {"ProjectionType": "ALL"},
+            }
+        ],
+    )
+
+
+@unittest.skipUnless(HAS_MOTO, "boto3 と moto がインストールされていません")
+@mock_aws
+class MotoIntegrationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        authorizer.clear_cache()
+        self.clock = [1700000000]
+
+    def _tick(self) -> int:
+        self.clock[0] += 10
+        return self.clock[0]
+
+    def _call_app(self, ddb: object, event: dict) -> tuple[int, dict]:
+        res = app.lambda_handler(
+            event, None, ddb_client=ddb, table_name=_TABLE_NAME, now_fn=self._tick
+        )
+        return res["statusCode"], json.loads(res["body"])
+
+    def test_authorizer_with_real_ssm(self) -> None:
+        ssm = boto3.client("ssm", **_AWS_KWARGS)
+        token = "real-ssm-agent-token-001"
+        ssm.put_parameter(
+            Name="/agent-hub/agent-tokens",
+            Type="SecureString",
+            Value=json.dumps(
+                {
+                    "tokens": [
+                        {
+                            "name": "antigravity",
+                            "sha256": hashlib.sha256(token.encode()).hexdigest(),
+                            "allowed_roles": ["shared", "coding"],
+                            "allowed_apps": ["ideas"],
+                        }
+                    ]
+                }
+            ),
+        )
+
+        ok = authorizer.lambda_handler(
+            {"headers": {"Authorization": f"Bearer {token}"}},
+            None,
+            ssm_client=ssm,
+            now_fn=lambda: 1000.0,
+        )
+        self.assertTrue(ok["isAuthorized"])
+        self.assertEqual(ok["context"]["agent_name"], "antigravity")
+
+        ng = authorizer.lambda_handler(
+            {"headers": {"Authorization": "Bearer invalid-token"}},
+            None,
+            ssm_client=ssm,
+            now_fn=lambda: 1000.0,
+        )
+        self.assertFalse(ng["isAuthorized"])
+
+    def test_memories_transaction_rollback_and_race_condition(self) -> None:
+        ddb = boto3.client("dynamodb", **_AWS_KWARGS)
+        _create_table(ddb)
+
+        # 1. 新規作成
+        code1, body1 = self._call_app(
+            ddb,
+            make_agent_event(
+                "POST",
+                "/agent/memories",
+                {
+                    "id": "mem-moto-001",
+                    "title": "moto テスト方針",
+                    "author_agent": "antigravity",
+                    "role_scopes": ["coding"],
+                    "tier": "core",
+                    "body_md": "# initial",
+                },
+            ),
+        )
+        self.assertEqual(code1, 201)
+        self.assertEqual(body1["item"]["version"], 1)
+
+        # 2. 重複 POST で実 ConditionalCheckFailedException -> 409
+        code_dup, _ = self._call_app(
+            ddb,
+            make_agent_event(
+                "POST",
+                "/agent/memories",
+                {
+                    "id": "mem-moto-001",
+                    "title": "重複",
+                    "author_agent": "antigravity",
+                    "role_scopes": ["coding"],
+                },
+            ),
+        )
+        self.assertEqual(code_dup, 409)
+
+        # 3. PUT 更新 -> 実 TransactWriteItems で version=2 ＆ VER#000001 退避
+        code2, body2 = self._call_app(
+            ddb,
+            make_agent_event(
+                "PUT",
+                "/agent/memories/mem-moto-001",
+                {"expected_version": 1, "body_md": "# second"},
+            ),
+        )
+        self.assertEqual(code2, 200)
+        self.assertEqual(body2["item"]["version"], 2)
+
+        # VER#000001 の TTL と GSI1 非混入を実テーブルで確認
+        ver1_res = ddb.get_item(
+            TableName=_TABLE_NAME,
+            Key=to_ddb_item({"PK": "ITEM#mem-moto-001", "SK": "VER#000001"}),
+        )
+        ver1 = from_ddb_item(ver1_res["Item"])
+        self.assertNotIn("GSI1PK", ver1)
+        self.assertGreaterEqual(ver1["ttl"], self.clock[0] + HISTORY_TTL_SECONDS - 10)
+
+        # GSI1 一覧で 1 件のみ取得されること
+        code_list, body_list = self._call_app(ddb, make_web_event("GET", "/web/memories"))
+        self.assertEqual(code_list, 200)
+        self.assertEqual(len(body_list["items"]), 1)
+        self.assertEqual(body_list["items"][0]["version"], 2)
+
+        # 4. 古い expected_version 指定で 409
+        code_stale, _ = self._call_app(
+            ddb,
+            make_agent_event(
+                "PUT",
+                "/agent/memories/mem-moto-001",
+                {"expected_version": 1, "body_md": "# stale"},
+            ),
+        )
+        self.assertEqual(code_stale, 409)
+
+        # 5. 非破壊ロールバック（v1 を v3 として復元）
+        code_vers, body_vers = self._call_app(
+            ddb, make_web_event("GET", "/web/memories/mem-moto-001/versions")
+        )
+        self.assertEqual(code_vers, 200)
+        self.assertEqual([v["version"] for v in body_vers["items"]], [1])
+
+        code_rb, body_rb = self._call_app(
+            ddb,
+            make_web_event(
+                "POST",
+                "/web/memories/mem-moto-001/rollback",
+                {"target_version": 1, "expected_version": 2},
+            ),
+        )
+        self.assertEqual(code_rb, 200)
+        self.assertEqual(body_rb["item"]["version"], 3)
+        self.assertEqual(body_rb["item"]["body_md"], "# initial")
+
+        # 6. トランザクション実行直前の並行更新競合（実 TransactionCanceledException -> 409）
+        class RaceInjectingClient:
+            def __init__(self, inner: object) -> None:
+                self._inner = inner
+
+            def __getattr__(self, name: str) -> object:
+                return getattr(self._inner, name)
+
+            def transact_write_items(self, **kwargs: object) -> object:
+                # 直前に別リクエストが version を 99 に更新した状況を再現する
+                meta = self._inner.get_item(  # type: ignore[attr-defined]
+                    TableName=_TABLE_NAME,
+                    Key=to_ddb_item({"PK": "ITEM#mem-moto-001", "SK": "META"}),
+                )["Item"]
+                plain = from_ddb_item(meta)
+                plain["version"] = 99
+                self._inner.put_item(  # type: ignore[attr-defined]
+                    TableName=_TABLE_NAME, Item=to_ddb_item(plain)
+                )
+                return self._inner.transact_write_items(**kwargs)  # type: ignore[attr-defined]
+
+        code_race, _ = self._call_app(
+            RaceInjectingClient(ddb),
+            make_agent_event(
+                "PUT",
+                "/agent/memories/mem-moto-001",
+                {"expected_version": 3, "body_md": "# race"},
+            ),
+        )
+        self.assertEqual(code_race, 409)
+
+    def test_artifacts_and_app_records_with_real_dynamodb(self) -> None:
+        ddb = boto3.client("dynamodb", **_AWS_KWARGS)
+        _create_table(ddb)
+
+        # Artifact 登録（role_scopes デフォルト ["shared"]）
+        code_art, body_art = self._call_app(
+            ddb,
+            make_agent_event(
+                "POST",
+                "/agent/artifacts",
+                {
+                    "id": "art-moto-001",
+                    "title": "アイデアメモ PWA",
+                    "author_agent": "antigravity",
+                    "artifact_kind": "pwa",
+                    "app_slug": "ideas",
+                },
+            ),
+        )
+        self.assertEqual(code_art, 201)
+        self.assertEqual(body_art["item"]["role_scopes"], ["shared"])
+
+        # AppRecords CRUD と allowed_apps 遮断
+        code_put, _ = self._call_app(
+            ddb,
+            make_agent_event(
+                "PUT",
+                "/agent/apps/ideas/records/idea-1",
+                {"title": "moto 統合テスト", "status": "open"},
+                allowed_apps=["ideas"],
+            ),
+        )
+        self.assertEqual(code_put, 200)
+
+        code_forbid, _ = self._call_app(
+            ddb,
+            make_agent_event(
+                "GET", "/agent/apps/diary/records", allowed_apps=["ideas"]
+            ),
+        )
+        self.assertEqual(code_forbid, 403)
+
+        code_del, body_del = self._call_app(
+            ddb,
+            make_agent_event(
+                "DELETE",
+                "/agent/apps/ideas/records/idea-1",
+                allowed_apps=["ideas"],
+            ),
+        )
+        self.assertEqual(code_del, 200)
+        self.assertTrue(body_del["deleted"])
+
+        code_del_again, _ = self._call_app(
+            ddb,
+            make_agent_event(
+                "DELETE",
+                "/agent/apps/ideas/records/idea-1",
+                allowed_apps=["ideas"],
+            ),
+        )
+        self.assertEqual(code_del_again, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

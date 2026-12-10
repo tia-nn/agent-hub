@@ -89,7 +89,7 @@ flowchart TB
 
 | エージェント | 担当ロール | 位置づけ | 強み・担当領域 | やらないこと（移譲すべき作業） | 実行環境・接続手段 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Antigravity** | `coding` | 開発・自動化・ハブ役 | コーディング、AWS 基盤（CDK/Python）開発・デプロイ、独立 PWA 作成、テスト、CLI 実行、API 経由の Artifacts/Memory 管理（個別プロジェクト記憶は Antigravity ネイティブ機能へ委譲） | 外部サービス（Gmail 等）の日常代行、無検閲・表現制約緩和が必要な推論・創作（Featherless AI への直接呼出も含め OpenClaw ローカルへ委譲）、スマホからの即時窓口 | Linux 等ワークスペース（`git`, `gh`, `cdk`, `curl`, SKILL）<br>・ステートレス作業は同期 CLI 呼出<br>・ローカル開発は端末上で対話実行 |
+| **Antigravity** | `coding` | 開発・自動化・ハブ役 | コーディング、AWS 基盤（CDK TypeScript / Lambda Python）開発・デプロイ、独立 PWA 作成、テスト、CLI 実行、API 経由の Artifacts/Memory 管理（個別プロジェクト記憶は Antigravity ネイティブ機能へ委譲） | 外部サービス（Gmail 等）の日常代行、無検閲・表現制約緩和が必要な推論・創作（Featherless AI への直接呼出も含め OpenClaw ローカルへ委譲）、スマホからの即時窓口 | Linux 等ワークスペース（`git`, `gh`, `cdk`, `curl`, SKILL）<br>・ステートレス作業は同期 CLI 呼出<br>・ローカル開発は端末上で対話実行 |
 | **Meta Muse** | `secretary` | 個人秘書①（日常・外部窓口） | スマホからの自律タスク実行、外部アプリ連携（スケジュール・メール・SNS 等）、情報収集と Muse メール窓口での受付（※Identity/Soul は OpenClaw 管理） | ローカルコード編集、認証情報や `local_only` 情報の外部送信、GitHub への個人情報書き込み、無検閲の大規模推論 | スマホアプリ（OpenClaw・コネクター ※API 連携仕様は未確認）＋ **Muse メール経由** |
 | **OpenClaw（ローカル）** | `secretary` / `uncensored` | 個人秘書②（ローカル・無検閲の統合窓口） | 外部送信ゼロのプライバシー保護、無検閲対応、個人秘書の機密相談、**通常モード（LM Studio）** と **パワーアップモード（Featherless AI・同一 Identity/Soul・`private_cloud` の極秘相談含む送信可）** の使い分け（※Identity/Soul は OpenClaw 管理） | リポジトリ全体の大規模コード変更（`coding` ロールへ委譲）、`local_only`（クレデンシャル・自宅ネットワーク設定等）の外部／Featherless バックエンド送信 | Windows デスクトップ（**OpenClaw CLI** 経由、LM Studio 直叩きなし ※具体コマンド・切替仕様・到達経路は未確認） |
 
@@ -150,7 +150,7 @@ flowchart TD
 > 本セクションに記載する AWS リソースおよびディレクトリ（`infra/`・`backend/`・`web/`）は **これから構築予定の設計仕様** です。現時点ではリポジトリ内にコード未配置・AWS 未デプロイです。
 
 ### 4.1 技術スタックと予定ディレクトリ構成
-- **IaC**: **AWS CDK（Python）** → `infra/`（構築予定）
+- **IaC**: **AWS CDK（TypeScript）** → `infra/`（構築予定）
 - **バックエンド API**: **AWS Lambda（Python）** + **Amazon API Gateway（HTTP API）** → `backend/`（構築予定）
 - **データ正本**: **Amazon DynamoDB**（シングルテーブル設計）
 - **PWA 配信**: **Amazon CloudFront + Amazon S3**（OAC・パブリックアクセスブロック ON） → `web/`（構築予定）

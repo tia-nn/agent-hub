@@ -29,7 +29,7 @@
 | :--- | :--- | :--- | :--- |
 | **Meta Muse** | `secretary` | 個人秘書①・スマホ窓口・日常管理・外部サービス操作（外部からは Muse メール経由） | スマホアプリ（OpenClaw） |
 | **OpenClaw（ローカル）** | `secretary` / `uncensored` | 個人秘書②・無検閲の統合窓口・`local_only` 処理（同一 Identity/Soul で 2 モード切替） | Windows デスクトップ（OpenClaw CLI）<br>・通常：**LM Studio**（直叩きなし）<br>・パワーアップ：**Featherless AI**（クレデンシャル〔`local_only`〕送信禁止） |
-| **Antigravity** | `coding` | コーディング・AWS 基盤（CDK/Python）開発・独立 PWA 開発・API 経由の Artifacts/Memory 管理ハブ | Linux 等ワークスペース |
+| **Antigravity** | `coding` | コーディング・AWS 基盤（CDK TypeScript / Lambda Python）開発・独立 PWA 開発・API 経由の Artifacts/Memory 管理ハブ | Linux 等ワークスペース |
 
 ## 4. タスク移譲とエージェント連携マップ（同期ファースト）
 

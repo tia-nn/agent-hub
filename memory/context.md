@@ -10,7 +10,7 @@ tier: core
 version: 1
 tags: [memory, context, policy]
 created_at: 2026-12-09T15:50:00+09:00
-updated_at: 2026-12-09T20:36:00+09:00
+updated_at: 2026-12-09T21:05:00+09:00
 ---
 
 # 全エージェント共通コンテキスト（公開・基本方針）
@@ -26,7 +26,7 @@ updated_at: 2026-12-09T20:36:00+09:00
 - **`uncensored`（無検閲ロール）**: **OpenClaw（ローカル）**（統合窓口・同期 CLI）。通常は **LM Studio**（直叩きなし）、大規模推論時は同一 Identity / Soul のパワーアップモード（**Featherless AI** バックエンド、クレデンシャル〔`local_only`〕送信禁止）で処理
 
 ## 進行中の共通目標
-- AWS 完結の個人専用基盤（AWS CDK Python + Lambda Python + API Gateway + DynamoDB + S3/CloudFront 独立 PWA 群 + Cognito）の構築
+- AWS 完結の個人専用基盤（AWS CDK TypeScript + Lambda Python + API Gateway + DynamoDB + S3/CloudFront 独立 PWA 群 + Cognito）の構築
 - 2軸構成の定着：
   - **Artifacts**: 1 Artifact = 1 軽量独立 PWA（`index.html` + `app.js` 分離構成・厳格 CSP 対応、管理画面 `/apps/hub/` 2タブ、アイデアメモ `/apps/ideas/` 等、Android/PC 向け・iOS 対象外）＋ `role_scopes` 制御
   - **Memory**: ロール別 `role_scopes`＋承認なし自動保存（`POST`/`PUT` 分離・`expected_version` 楽観ロック・履歴 TTL 約 3 ヶ月退避・非破壊ロールバック）

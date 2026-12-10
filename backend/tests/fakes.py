@@ -1,0 +1,237 @@
+"""テスト用のインメモリ DynamoDB / SSM フェイクおよびイベント生成ヘルパー。"""
+
+from __future__ import annotations
+
+import copy
+import json
+from typing import Any
+
+
+class FakeClientError(Exception):
+    """botocore.exceptions.ClientError 互換のフェイク例外。"""
+
+    def __init__(
+        self,
+        code: str,
+        message: str = "",
+        cancellation_reasons: list[dict[str, str]] | None = None,
+    ) -> None:
+        super().__init__(message or code)
+        self.response: dict[str, Any] = {
+            "Error": {"Code": code, "Message": message or code}
+        }
+        if cancellation_reasons is not None:
+            self.response["CancellationReasons"] = cancellation_reasons
+
+
+class InMemoryDynamoDBClient:
+    """低レベル boto3 DynamoDB クライアントの主要操作を再現するインメモリフェイク。"""
+
+    def __init__(self, table_name: str = "agent-hub-items", page_size: int = 100) -> None:
+        self.tables: dict[str, dict[tuple[str, str], dict[str, Any]]] = {table_name: {}}
+        self.page_size = page_size
+
+    def _table(self, table_name: str) -> dict[tuple[str, str], dict[str, Any]]:
+        return self.tables.setdefault(table_name, {})
+
+    def _check_condition(
+        self,
+        existing: dict[str, Any] | None,
+        condition: str | None,
+        expr_values: dict[str, Any] | None,
+    ) -> bool:
+        if not condition:
+            return True
+        values = expr_values or {}
+        if condition in ("attribute_not_exists(PK)", "attribute_not_exists(SK)"):
+            return existing is None
+        if condition == "attribute_exists(PK)":
+            return existing is not None
+        if condition.startswith("attribute_exists(PK) AND version = "):
+            if existing is None:
+                return False
+            placeholder = condition.split("version = ", 1)[1].strip()
+            expected_attr = values.get(placeholder)
+            return existing.get("version") == expected_attr
+        raise ValueError(f"未対応の ConditionExpression: {condition}")
+
+    def get_item(self, TableName: str, Key: dict[str, Any]) -> dict[str, Any]:
+        pk = Key["PK"]["S"]
+        sk = Key["SK"]["S"]
+        item = self._table(TableName).get((pk, sk))
+        if item is None:
+            return {}
+        return {"Item": copy.deepcopy(item)}
+
+    def put_item(
+        self,
+        TableName: str,
+        Item: dict[str, Any],
+        ConditionExpression: str | None = None,
+        ExpressionAttributeValues: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        table = self._table(TableName)
+        pk = Item["PK"]["S"]
+        sk = Item["SK"]["S"]
+        existing = table.get((pk, sk))
+        if not self._check_condition(existing, ConditionExpression, ExpressionAttributeValues):
+            raise FakeClientError("ConditionalCheckFailedException")
+        table[(pk, sk)] = copy.deepcopy(Item)
+        return {}
+
+    def delete_item(
+        self,
+        TableName: str,
+        Key: dict[str, Any],
+        ConditionExpression: str | None = None,
+        ExpressionAttributeValues: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        table = self._table(TableName)
+        pk = Key["PK"]["S"]
+        sk = Key["SK"]["S"]
+        existing = table.get((pk, sk))
+        if not self._check_condition(existing, ConditionExpression, ExpressionAttributeValues):
+            raise FakeClientError("ConditionalCheckFailedException")
+        table.pop((pk, sk), None)
+        return {}
+
+    def transact_write_items(self, TransactItems: list[dict[str, Any]]) -> dict[str, Any]:
+        reasons: list[dict[str, str]] = []
+        failed = False
+
+        for entry in TransactItems:
+            if "Put" not in entry:
+                raise ValueError("フェイクは Put トランザクションのみ対応しています")
+            put_spec = entry["Put"]
+            table = self._table(put_spec["TableName"])
+            item = put_spec["Item"]
+            pk = item["PK"]["S"]
+            sk = item["SK"]["S"]
+            existing = table.get((pk, sk))
+            ok = self._check_condition(
+                existing,
+                put_spec.get("ConditionExpression"),
+                put_spec.get("ExpressionAttributeValues"),
+            )
+            if ok:
+                reasons.append({"Code": "None"})
+            else:
+                failed = True
+                reasons.append({"Code": "ConditionalCheckFailed"})
+
+        if failed:
+            raise FakeClientError(
+                "TransactionCanceledException",
+                "Transaction cancelled",
+                cancellation_reasons=reasons,
+            )
+
+        for entry in TransactItems:
+            put_spec = entry["Put"]
+            table = self._table(put_spec["TableName"])
+            item = put_spec["Item"]
+            table[(item["PK"]["S"], item["SK"]["S"])] = copy.deepcopy(item)
+        return {}
+
+    def query(
+        self,
+        TableName: str,
+        KeyConditionExpression: str,
+        ExpressionAttributeValues: dict[str, Any],
+        IndexName: str | None = None,
+        ScanIndexForward: bool = True,
+        ExclusiveStartKey: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        table = self._table(TableName)
+        matched: list[dict[str, Any]] = []
+
+        if IndexName == "GSI1":
+            target_gsi1pk = ExpressionAttributeValues[":pk"]["S"]
+            for item in table.values():
+                if "GSI1PK" in item and "GSI1SK" in item:
+                    if item["GSI1PK"]["S"] == target_gsi1pk:
+                        matched.append(copy.deepcopy(item))
+            matched.sort(
+                key=lambda x: x["GSI1SK"]["S"], reverse=not ScanIndexForward
+            )
+        else:
+            target_pk = ExpressionAttributeValues[":pk"]["S"]
+            sk_prefix = ExpressionAttributeValues[":sk_prefix"]["S"]
+            for item in table.values():
+                if item["PK"]["S"] == target_pk and item["SK"]["S"].startswith(sk_prefix):
+                    matched.append(copy.deepcopy(item))
+            matched.sort(key=lambda x: x["SK"]["S"], reverse=not ScanIndexForward)
+
+        start = int(ExclusiveStartKey["offset"]) if ExclusiveStartKey else 0
+        end = start + self.page_size
+        page = matched[start:end]
+        result: dict[str, Any] = {"Items": page}
+        if end < len(matched):
+            result["LastEvaluatedKey"] = {"offset": end}
+        return result
+
+
+class InMemorySSMClient:
+    """SSM Parameter Store の get_parameter を模倣するフェイク。"""
+
+    def __init__(self, params: dict[str, str] | None = None) -> None:
+        self.params = dict(params or {})
+        self.call_count = 0
+
+    def get_parameter(self, Name: str, WithDecryption: bool = False) -> dict[str, Any]:
+        self.call_count += 1
+        if Name not in self.params:
+            raise FakeClientError("ParameterNotFound", f"Parameter {Name} not found")
+        return {"Parameter": {"Name": Name, "Value": self.params[Name]}}
+
+
+def make_web_event(
+    method: str,
+    path: str,
+    body: dict[str, Any] | str | None = None,
+    query: dict[str, str] | None = None,
+    sub: str | None = "user-sub-001",
+) -> dict[str, Any]:
+    """Cognito JWT Authorizer 経由の HTTP API v2.0 イベントを生成する。"""
+    event: dict[str, Any] = {
+        "rawPath": path,
+        "queryStringParameters": query,
+        "requestContext": {
+            "http": {"method": method},
+            "authorizer": {"jwt": {"claims": {"sub": sub}}} if sub else {},
+        },
+    }
+    if body is not None:
+        event["body"] = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
+    return event
+
+
+def make_agent_event(
+    method: str,
+    path: str,
+    body: dict[str, Any] | str | None = None,
+    query: dict[str, str] | None = None,
+    agent_name: str = "antigravity",
+    allowed_roles: list[str] | None = None,
+    allowed_apps: list[str] | None = None,
+) -> dict[str, Any]:
+    """Lambda Authorizer 経由の HTTP API v2.0 イベントを生成する。"""
+    roles = ["shared", "coding"] if allowed_roles is None else allowed_roles
+    apps = ["ideas"] if allowed_apps is None else allowed_apps
+    event: dict[str, Any] = {
+        "rawPath": path,
+        "queryStringParameters": query,
+        "requestContext": {
+            "http": {"method": method},
+            "authorizer": {
+                "lambda": {
+                    "agent_name": agent_name,
+                    "allowed_roles": json.dumps(roles),
+                    "allowed_apps": json.dumps(apps),
+                }
+            },
+        },
+    }
+    if body is not None:
+        event["body"] = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
+    return event

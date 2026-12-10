@@ -11,10 +11,12 @@ local-private/
 .secrets/
 *credentials*.json
 
-# Python / AWS CDK
+# Python / TypeScript / AWS CDK
 .venv/
 __pycache__/
 *.pyc
+.pytest_cache/
+node_modules/
 cdk.out/
 
 # OS / エディタの一時ファイル

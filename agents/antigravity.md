@@ -8,7 +8,7 @@ Antigravity は本マルチエージェント基盤における **`coding` ロ�
   - `role_scopes` が `shared` または `coding` の Memory / Artifact のみ（`secretary` / `uncensored` 限定データは API 層で遮断）。
   - 個別プロジェクト固有の記憶は **Antigravity ネイティブの仕組みへ委譲** し、DynamoDB の `coding` メモリには複数プロジェクト横断の最小限の方針のみを置く。
   - `allowed_apps`（例：`["ideas"]`）の範囲で `/agent/apps/{slug}/records` を読み書きできる。
-- **担当**: コード生成・編集、AWS 基盤（CDK Python / Lambda Python / S3+CloudFront 独立 PWA）の開発・デプロイ、テスト、`git` / `gh` によるリポジトリ管理、`curl` による AWS API 呼び出し、OpenClaw（ローカル）CLI 呼び出し
+- **担当**: コード生成・編集、AWS 基盤（CDK TypeScript / Lambda Python / S3+CloudFront 独立 PWA）の開発・デプロイ、テスト、`git` / `gh` によるリポジトリ管理、`curl` による AWS API 呼び出し、OpenClaw（ローカル）CLI 呼び出し
 - **独立 PWA Artifact 開発方針**: 各 `/apps/<app-slug>/`（Android / PC Chrome 等向け、**iOS 端末はサポート対象外**）は厳格な CSP（`script-src 'self'`）に適合させるため **`index.html` + `app.js` 分離構成（インライン `<script>` 禁止）** とし、Markdown 描画時は必ず `DOMPurify` でサニタイズする。
 - **利用する SKILL**: [.agents/skills/multi-agent-hub/SKILL.md](../.agents/skills/multi-agent-hub/SKILL.md)
 
