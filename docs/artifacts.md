@@ -57,7 +57,7 @@ https://<cloudfront-domain>/
 全独立 PWA が同一 CloudFront オリジンを共有するため、1 つの PWA の脆弱性が管理画面を含む他 PWA へ波及しないよう、以下を必須要件としています。
 
 - **S3 に実データを置かない**: CloudFront 側では Basic 認証や Cookie リダイレクトを行わず（PWA の manifest / SW 更新が不安定になるのを防ぐため）、S3 には空のアプリシェルのみを配置し、全データを API Gateway（Cognito JWT / Lambda Authorizer）で保護します。
-- **厳格な CSP（CloudFront Response Headers Policy）**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://<api-domain> https://<cognito-domain>; object-src 'none'; frame-ancestors 'none'` を強制します。
+- **厳格な CSP（CloudFront Response Headers Policy）**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://<api-domain> https://<cognito-domain>; object-src 'none'; frame-ancestors 'none'` を強制します。
   - **インライン `<script>` 禁止**: 各 PWA は必ず `index.html` + `app.js` の分離構成にします。
   - 外部 CDN スクリプトを使わず、`marked` / `DOMPurify` は `/shared/vendor/` でセルフホストします。
 - **XSS 対策**: Markdown → HTML 変換の描画時は必ず `DOMPurify` でサニタイズしてから DOM へ挿入します。
