@@ -10,8 +10,8 @@
 
 | エージェント | 区分 | 担当ロール | 識別子（`author_agent`） | 主担当・強み | やらないこと（他ロールへ移譲） | 実行環境・バックエンド |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Meta Muse** | **常駐** | `secretary` | `meta-muse` | 個人秘書①・スマホ窓口・日常管理・外部サービス操作（スケジュール・メール・SNS 等）・**クラウド側常駐 VM でのオンデマンド Antigravity 実行** | ローカルコード編集の直接実行、認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論 | スマホアプリ ＋ **クラウド側常駐 VM**（外部からは **Muse メール経由**） |
-| **OpenClaw（ローカル）** | **常駐** | `secretary` / `uncensored` | `openclaw-local` | 個人秘書②・無検閲ロールの統合窓口・完全ローカル推論・大規模推論（パワーアップモード）・**自 VM 内でのオンデマンド Antigravity 実行** | 大規模コード実装の自前処理（自 VM 内の `coding` へ移譲）、クレデンシャル・接続秘匿情報の外部／Featherless バックエンド送信 | Windows デスクトップ **ローカル常駐 VM**（OpenClaw CLI）<br>・通常：**LM Studio**（API 直叩きなし）<br>・パワーアップ：**Featherless AI** |
+| **Meta Muse** | **常駐** | `secretary` | `meta-muse` | 個人秘書①・スマホ窓口・日常管理・外部サービス操作（スケジュール・メール・SNS 等）・**クラウド側常駐 VM でのオンデマンド Antigravity 実行** | 認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論（コード編集・独立 PWA 実装・PR 作成の直接実行は可能で実績あり。大きな開発は `coding` へ委譲を優先するが、利用枠等の都合で委譲しない判断も可） | スマホアプリ ＋ **クラウド側常駐 VM**（外部からは **Muse メール経由**、AWS API へは Bearer トークンで直接接続・実機確認済み） |
+| **OpenClaw（ローカル）** | **常駐** | `secretary` / `uncensored` | `openclaw-local` | 個人秘書②・無検閲ロールの統合窓口・完全ローカル推論・大規模推論（パワーアップモード）・**自 VM 内でのオンデマンド Antigravity 実行** | 大規模コード実装の自前処理（自 VM 内の `coding` へ移譲を優先するが、利用枠・レート制限等の都合で委譲しない判断も可）、クレデンシャル・接続秘匿情報の外部／Featherless バックエンド送信 | Windows デスクトップ **ローカル常駐 VM**（OpenClaw CLI）<br>・通常：**LM Studio**（API 直叩きなし）<br>・パワーアップ：**Featherless AI** |
 | **Antigravity** | **オンデマンド** | `coding` | `antigravity` | コーディング、AWS 基盤（CDK TypeScript / Lambda Python）開発・デプロイ、独立 PWA 開発、テスト、CLI 実行、API 経由の Artifacts/Memory 管理 | 日常の外部サービス操作（Gmail 等）、無検閲・表現制約緩和が要る推論（Featherless AI 直叩きも含め禁止）、スマホ起点の即時窓口 | **独自 VM を持たず、常駐エージェント（Meta Muse / OpenClaw）の VM 内またはユーザー環境（IDE）上で動作**（セッション継続可） |
 
 > [!NOTE]
@@ -46,7 +46,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Antigravity（IDE / CLI）**<br>（`coding`） | **同期 CLI**<br>（自宅 VPN 経由 SSH 等 ※未確認。Featherless 直叩き禁止） | —（自己実行） | **非同期**<br>（Muse メール経由・認証情報禁止） | **同期 HTTP**<br>（`coding` / `shared` + `allowed_apps`） |
 | **OpenClaw（ローカル・常駐）**<br>（Windows / `secretary`②・`uncensored`） | —（自己実行。大規模推論はパワーアップモード、クレデンシャル禁止） | **自 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可 ※CLI 仕様未確認） | **非同期**<br>（Muse メール経由・認証情報禁止） | **同期 HTTP**<br>（`secretary` / `uncensored` / `shared` + `allowed_apps`） |
-| **Meta Muse（常駐）**<br>（スマホ ＋ クラウド常駐 VM / `secretary`①） | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由） | **クラウド常駐 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可 ※CLI 仕様未確認） | —（自己実行） | **同期 HTTP**（目標）<br>（`secretary` / `shared` + `allowed_apps` ※認証仕様未確認） |
+| **Meta Muse（常駐）**<br>（スマホ ＋ クラウド常駐 VM / `secretary`①） | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由） | **クラウド常駐 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可、非対話実行は実機確認済み） | —（自己実行） | **同期 HTTP**<br>（`secretary` / `shared` + `allowed_apps`、Bearer トークン・実機確認済み） |
 
 ### 3.2 オンデマンド実行モデル（常駐 VM・ユーザー環境での Antigravity 実行）
 
@@ -129,11 +129,18 @@ OpenClaw（ローカル）で通常モード（LM Studio）からパワーアッ
 - **前提**: 依頼元の常駐 VM（Meta Muse のクラウド常駐 VM、または OpenClaw のローカル常駐 VM）に Antigravity CLI と対象リポジトリがあること。
 - **手順**:
   1. §6.1 のチェックを行う。
-  2. 自 VM 内で Antigravity CLI を同期実行し、§6.1 の依頼内容を渡す（非対話で実行するコマンドとセッション継続の方法は **未確認**）。
+  2. 自 VM 内で Antigravity CLI を同期実行し、§6.1 の依頼内容を渡す（Meta Muse VM 内では非対話実行とセッション継続を実機確認済み: `agy --output-format json -p='...'` の `conversation_id` を控え、`agy --conversation <ID> -p='...'` で再開できる。直近の会話は `agy -c` でも継続可。ツール使用時は `--sandbox --dangerously-skip-permissions` が必要〔下記の注意を参照〕。`-p` は次の引数をプロンプトとして取るため `-p='...'` 形式が安全。OpenClaw VM 内でも同様に動作する前提とする。なお利用枠・レート制限の都合で委譲せず、常駐エージェント自身が実装する判断も可）。
   3. Antigravity は作業結果を **依頼元エージェントへ直接返す**。同じ VM の中で同期実行しているため、Git や AWS を経由する必要はない（結果の返し方の具体的な形式は **未確認**）。
   4. 依頼元は受け取った結果を確認し、ユーザーへ報告する。
 - **渡すもの／渡さないもの**: VM 内に設定済みのクレデンシャルを Antigravity が参照することは可。ただし、そのクレデンシャルを成果物・コミット・AWS・Muse メールに書き写させない。
 - **失敗時**: CLI が見つからない、または途中で止まった場合は再実行を繰り返さず、エラー内容と途中の状態（作業ブランチ名など）をユーザーへ伝える。
+
+> [!WARNING]
+> **`--sandbox` と `--dangerously-skip-permissions` の併用時は、sandbox による隔離が効かない前提で扱う**
+> `--dangerously-skip-permissions` はツール使用の確認をすべて自動承認し、sandbox の外での実行（`bypassSandbox`）を求める確認も承認してしまうため、ワークスペース外への書き込みができると公開 issue で報告されている（[google-antigravity/antigravity-cli#36](https://github.com/google-antigravity/antigravity-cli/issues/36)、2026-12-11 時点で未解決。本環境での再現は未確認）。代替として案内されている `"toolPermission": "proceed-in-sandbox"` でも脱出したという報告があり、安全策にはならない。
+> - 依頼内容には作業対象（リポジトリ・ブランチ）を明記し、クレデンシャル・接続秘匿情報を成果物・コミット・ログへ書き写さないことを指示する。
+> - Git への push・AWS への登録・Muse メール送信の前に、依頼元が差分と出力を確認し、クレデンシャルや `private_cloud` の内容が混入していないことを確かめる。
+> - VM 内の重要なクレデンシャルや個人データを失う・漏らすリスクを許容できない作業では委譲せず、依頼元自身が処理するかユーザーに確認する。
 
 ### 6.3 Antigravity（IDE / CLI）から OpenClaw へ依頼する（Antigravity → OpenClaw）
 
@@ -181,9 +188,9 @@ OpenClaw（ローカル）で通常モード（LM Studio）からパワーアッ
 
 - **OpenClaw（ローカル）CLI 仕様**: 具体的な実行コマンド・サブコマンド・引数、および Identity / Soul を維持したまま LM Studio ↔ Featherless AI を切り替える CLI フラグ・設定方法（未確認）。
 - **Linux → Windows 到達経路**: Antigravity ワークスペースから Windows デスクトップ上の OpenClaw CLI を同期実行するための経路（自宅 VPN 経由 SSH ラッパー等。確認後に呼び出し元の環境変数 `OPENCLAW_LOCAL_CLI` へ設定）（未確認）。
-- **Antigravity（オンデマンド）の非対話 CLI 仕様**: 常駐 VM（Meta Muse / OpenClaw）内で Antigravity CLI を同期実行・セッション継続する際のコマンド仕様、および作業結果を依頼元エージェントへ直接返す形式（未確認）。
+- **Antigravity（オンデマンド）の非対話実行とセッション継続**: Meta Muse VM 内で実機確認済み（2026-12-11）。`agy --output-format json -p='...'` で `conversation_id` を取得し、`agy --conversation <ID> -p='...'` で同じセッションを再開できる。直近の会話は `agy -c`（`--continue`）でも継続可。ツール使用時は `--sandbox --dangerously-skip-permissions` が必要で（併用時は sandbox の隔離が効かない前提で扱う。§6.2 の注意を参照）、`-p` は次の引数をプロンプトとして取るため `-p='...'` 形式が安全。作業結果を依頼元エージェントへ直接返す形式（標準出力の JSON で受ける想定）は未確認。リモート操作デーモンは VM 再起動後に自動復旧しない。
 - **Muse メールの依頼書式と返信の受け取り方**: 他エージェントから Muse メールで依頼するときの件名・本文の書式、および Meta Muse からの結果をどの経路で受け取るか（未確認）。
-- **Meta Muse の外部 HTTP 連携仕様**: カスタムヘッダーの Bearer トークン対応か OAuth2（Cognito）対応か（未確認。AWS API Gateway HTTP API 側では双方の並存に対応可能）。
+- **Meta Muse の外部 HTTP 連携仕様**: 実機確認済み（2026-12-11）。カスタムヘッダーの Bearer トークンで `/agent/*` を直接呼び出せる。平文トークンは環境変数に置かず、Meta Muse のネイティブなシークレット保管機構に登録して専用ヘルパー経由で使う。GitHub 操作は `gh` CLI 認証が Meta Muse VM 内で完了できないため、公式 GitHub コネクター経由とする。Muse メールのアドレス自体は設定済みだが、依頼書式と返信経路は上記の通り未確認。
 
 ---
 

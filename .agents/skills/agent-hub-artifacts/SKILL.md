@@ -37,6 +37,6 @@ description: >-
 ## 3. 実行手順
 
 1. `${AGENT_HUB_DIR}/docs/artifacts.md` と `${AGENT_HUB_DIR}/docs/api-patterns.md` を読み、対象の操作（Artifact 登録・更新、PWA 作成、バンドル API デプロイ、汎用データ API 操作）の仕様を確認する。
-2. 実行環境の環境変数（`AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` 等）を用いて API または `infra/scripts/deploy_pwa_api.py` を実行する。
+2. 実行環境の環境変数（`AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` 等）を用いて API または `infra/scripts/deploy_pwa_api.py` を実行する。**Meta Muse では `AGENT_HUB_API_TOKEN` を環境変数に置かず**、ネイティブなシークレット保管機構に登録したトークンを Meta Muse 側の専用ヘルパー経由で付与する（GitHub 操作は `gh` CLI ではなく公式 GitHub コネクター経由）。
 3. コーディング・PWA 実装が必要な場合は、`agent-hub-delegation` スキルに従って `coding` ロール（Antigravity）と連携する。
 4. 完了前に HTTP ステータス・応答内容を確認し、Git 操作を伴う場合は `git status` / `git diff` で個人情報・クレデンシャル・`private_cloud` データの混入がないことを検証する。

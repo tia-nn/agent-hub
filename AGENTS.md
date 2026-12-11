@@ -5,7 +5,7 @@
 ## 1. 基本ルール
 - **言語**: 思考メモ・成果物・コミットメッセージは原則 **日本語** で記述する（エージェント間の申し送り・コード識別子・標準技術用語は英語可）。
 - **推測で断定しない**: 未確認の環境仕様・実機の権限・未実行の結果を事実として記載しない。未確認事項は「未確認」と明記する。
-- **既存手段＋軽量クラウド API の活用**: 共通 MCP サーバーの新設は前提とせず、AWS 上の軽量 REST API（API Gateway + Lambda + DynamoDB：構築予定）と既存の CLI・OpenAI 互換 API・既存 MCP / コネクターを組み合わせて運用する。
+- **既存手段＋軽量クラウド API の活用**: 共通 MCP サーバーの新設は前提とせず、AWS 上の軽量 REST API（API Gateway + Lambda + DynamoDB：構築・デプロイ済み、実運用中）と既存の CLI・OpenAI 互換 API・既存 MCP / コネクターを組み合わせて運用する。
 - **秘書・無検閲ロールのシステムプロンプト委譲**: 秘書・無検閲ロール（Meta Muse / OpenClaw ローカル）はそれぞれ独自の **Identity / Soul**（ペルソナ・システムプロンプト）を保持しているため、`agent-hub` 側ではシステムプロンプトを定義せず、接続経路・ロール権限・機密境界のみを定める。
 
 ## 2. 機密レベル定義（2層構造）とクレデンシャル非管理ガードレール
@@ -53,12 +53,12 @@
 | 宛先（ロール）                                            | 呼び出し方式                                                | 同期不可の境界・制約                                             | 受け渡し経路                                                  |
 | :------------------------------------------------- | :---------------------------------------------------- | :----------------------------------------------------- | :------------------------------------------------------ |
 | **OpenClaw（ローカル）**（常駐 / `secretary`②・`uncensored`） | 同期 CLI 呼出（通常：LM Studio・直叩きなし / パワーアップ：Featherless AI） | Windows オフライン / 到達経路未確立時 / スマホ起点時（※コマンド・切替仕様・到達経路は未確認） | OpenClaw CLI 経由でその場実行（クレデンシャル受け渡し・パワーアップ送信禁止）           |
-| **Antigravity**（オンデマンド / `coding`）                 | 同期 CLI 呼出（常駐 VM 内実行・セッション継続可）                         | 特になし                                                   | **Meta Muse / OpenClaw の自 VM 内で直接同期実行**（VM 内クレデンシャル参照可） |
+| **Antigravity**（オンデマンド / `coding`）                 | 同期 CLI 呼出（常駐 VM 内実行・非対話実行とセッション継続は Meta Muse VM で実機確認済み、OpenClaw VM でも同様に動作する前提） | 利用枠・レート制限時は委譲せず常駐エージェント自身が処理することも可                                                   | **Meta Muse / OpenClaw の自 VM 内で直接同期実行**（VM 内クレデンシャル参照可） |
 | **Meta Muse**（常駐 / `secretary`①）                   | **非同期のみ**                                             | **外部からの API 起動手段なし**                                   | **Muse メール経由**（認証情報・クレデンシャル記載禁止）                        |
 
 ## 5. Artifacts / Memory 共通規約（2軸構成）
 
-- **正本（Single Source of Truth）**: 運用データ（`artifact` / `memory`）およびアプリデータの正本は **AWS DynamoDB（構築予定）** とし、`templates/` はフォーマット定義として使用する。
+- **正本（Single Source of Truth）**: 運用データ（`artifact` / `memory`）およびアプリデータの正本は **AWS DynamoDB（構築・デプロイ済み）** とし、`templates/` はフォーマット定義として使用する。
 - **Artifacts（1 Artifact = 1 軽量独立 PWA）**:
   - Artifact は原則 **1つずつ独立インストールできる軽量独立 PWA（`/apps/<app-slug>/`、`index.html` + `app.js` 分離・厳格 CSP 対応、Android/PC 向け・iOS 対象外）** として提供し、`agent-hub` 管理画面（Artifacts / Memory の **2タブ構成**）自体も 1 つの Artifact PWA（`/apps/hub/`）とする。
   - Artifact にも `role_scopes`（**必須**・うっかり `shared` 公開を防止）を適用し、Memory と同じ Authorizer でロール可視性を制御する。`agent-hub`（Public）には基盤と標準 PWA（`/apps/hub/` 等）のみを置き、`public` でも本リポジトリに公開しない個人ツールや非公開 PWA は個人用 Private リポジトリまたは Git なし（S3 正本）で管理し、AWS ログイン不要の **PWA バンドル API（`/agent/apps/{slug}/bundle`、`deployable_apps` 制御・JSON/ZIP 両対応、`infra/scripts/deploy_pwa_api.py`）** で個別デプロイする（CDK `BucketDeployment` は `prune: false`、予約 slug `hub` は API 変更禁止）。

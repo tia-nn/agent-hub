@@ -12,17 +12,20 @@
 | 環境変数名 | 用途 | 設定例 |
 | :--- | :--- | :--- |
 | `AGENT_HUB_API_BASE_URL` | AWS 個人専用クラウド API Gateway のベース URL | `https://<api-id>.execute-api.ap-northeast-1.amazonaws.com` |
-| `AGENT_HUB_API_TOKEN` | エージェント用 Bearer トークン（`generate_agent_token.py` で発行） | `<YOUR_AGENT_BEARER_TOKEN>` |
+| `AGENT_HUB_API_TOKEN` | エージェント用 Bearer トークン（`generate_agent_token.py` で発行）。**Meta Muse では設定しない**（下記の注記を参照） | `<YOUR_AGENT_BEARER_TOKEN>` |
 | `OPENCLAW_LOCAL_CLI` | OpenClaw（ローカル）同期 CLI コマンドまたは SSH ラッパー（実機確認後） | `<openclaw-cli-command-or-ssh-wrapper>` |
 | `AGENT_HUB_DIR` | 各環境に clone した `agent-hub` リポジトリのローカルパス（スキルからの `docs/` 参照用） | `/path/to/agent-hub` |
 | `AGENT_HUB_REPO` | `gh` CLI 連携用の GitHub リポジトリ識別子（任意） | `<github-owner>/<repo-name>` |
 
+> [!IMPORTANT]
+> **Meta Muse の例外**: Meta Muse 環境では平文トークンを環境変数に置かない。Bearer トークンは Meta Muse のネイティブなシークレット保管機構に登録し、Meta Muse 側の専用ヘルパー経由で付与する（ヘルパーの使い方は Meta Muse 側で管理し、本リポジトリには記載しない）。また Meta Muse VM 内では `gh` CLI の認証を完了できないため、GitHub 操作は公式 GitHub コネクター経由とする。
+
 ---
 
-## 2. AWS 個人専用クラウド API（CDK デプロイ後に利用可能）
+## 2. AWS 個人専用クラウド API（デプロイ済み・実運用中）
 
 > [!NOTE]
-> 以下は AWS 基盤（`infra/`・`backend/`）をデプロイした後に利用するエンドポイント例です。
+> 以下はデプロイ済み AWS 基盤（`infra/`・`backend/`）のエンドポイント例です。Meta Muse 環境では平文トークンを環境変数に置けないため、本章の `curl` 例はそのまま使わず、ネイティブなシークレット保管機構に登録したトークンを専用ヘルパー経由で付与して呼び出します（実機確認済み。§1 の注記を参照）。
 > クレデンシャルや接続秘匿情報は AWS API にも送信しないでください。
 
 ### 2.1 Memory の一覧取得・新規作成（`POST`）・更新（`PUT`）・ロールバック

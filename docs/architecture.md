@@ -79,7 +79,7 @@ flowchart TB
     Muse -->|"自 VM 内で同期 CLI 実行"| MuseAGY
     OCLocal -->|"自 VM 内で同期 CLI 実行"| OCAGY
 
-    AGY -->|"git / gh CLI（コード・設計のみ）"| Repo
+    AGY -->|"git / gh CLI（コード・設計のみ）※Meta Muse VM 内では gh 認証不可のため公式 GitHub コネクター経由"| Repo
     AGY -->|"HTTPS + Bearer（coding / shared / allowed_apps）"| APIGW
     AGY -->|"同期 CLI 呼出（LM Studio 直叩きなし・経路未確認）"| OCLocal
     AGY -->|"Muse メール経由で非同期依頼（認証情報禁止）"| MuseMail
@@ -89,7 +89,7 @@ flowchart TB
     OCLocal <-->|"HTTPS + Bearer（secretary / uncensored / shared / allowed_apps）"| APIGW
     OCAGY -->|"HTTPS + Bearer（coding / shared / allowed_apps）"| APIGW
 
-    Muse <-->|"AWS HTTP API（目標・仕様未確認）"| APIGW
+    Muse <-->|"AWS HTTP API（Bearer トークン・実機確認済み）"| APIGW
     MuseAGY -->|"HTTPS + Bearer（coding / shared / allowed_apps）"| APIGW
 ```
 
@@ -101,8 +101,8 @@ flowchart TB
 
 | エージェント | 区分 | 担当ロール | 位置づけ | 強み・担当領域 | やらないこと（移譲すべき作業） | 実行環境・接続手段 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Meta Muse** | **常駐** | `secretary` | 個人秘書①（日常・外部窓口） | スマホからの自律タスク実行、外部アプリ連携（スケジュール・メール・SNS 等）、情報収集、**クラウド側常駐 VM でのオンデマンド Antigravity 実行**（※Identity/Soul は Meta Muse 側で管理） | ローカルコード編集の直接実行、認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論 | スマホアプリ ＋ **クラウド側常駐 VM**（外部からは **Muse メール経由**、API 連携仕様は未確認） |
-| **OpenClaw（ローカル）** | **常駐** | `secretary` / `uncensored` | 個人秘書②（ローカル・無検閲の統合窓口） | 外部クラウド送信ゼロの完全ローカル推論、無検閲対応、個人秘書の機密相談、**通常モード（LM Studio）** と **パワーアップモード（Featherless AI・同一 Identity/Soul・`private_cloud` の極秘相談含む送信可）** の使い分け、**自 VM 内でのオンデマンド Antigravity 実行**（※Identity/Soul は OpenClaw 管理） | 大規模コード実装の自前処理（自 VM 内の `coding` ロールへ委譲）、クレデンシャル・接続秘匿情報の外部／Featherless バックエンド送信 | Windows デスクトップ **ローカル常駐 VM**（**OpenClaw CLI** 経由、LM Studio 直叩きなし ※具体コマンド・切替仕様・到達経路は未確認） |
+| **Meta Muse** | **常駐** | `secretary` | 個人秘書①（日常・外部窓口） | スマホからの自律タスク実行、外部アプリ連携（スケジュール・メール・SNS 等）、情報収集、**クラウド側常駐 VM でのオンデマンド Antigravity 実行**（※Identity/Soul は Meta Muse 側で管理） | 認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論（コード編集・独立 PWA 実装・PR 作成の直接実行は可能で実績あり。大きな開発は `coding` へ委譲を優先するが、利用枠等の都合で委譲しない判断も可） | スマホアプリ ＋ **クラウド側常駐 VM**（外部からは **Muse メール経由**、AWS API へは Bearer トークンで直接接続・実機確認済み） |
+| **OpenClaw（ローカル）** | **常駐** | `secretary` / `uncensored` | 個人秘書②（ローカル・無検閲の統合窓口） | 外部クラウド送信ゼロの完全ローカル推論、無検閲対応、個人秘書の機密相談、**通常モード（LM Studio）** と **パワーアップモード（Featherless AI・同一 Identity/Soul・`private_cloud` の極秘相談含む送信可）** の使い分け、**自 VM 内でのオンデマンド Antigravity 実行**（※Identity/Soul は OpenClaw 管理） | 大規模コード実装の自前処理（自 VM 内の `coding` ロールへ委譲を優先するが、利用枠・レート制限等の都合で委譲しない判断も可）、クレデンシャル・接続秘匿情報の外部／Featherless バックエンド送信 | Windows デスクトップ **ローカル常駐 VM**（**OpenClaw CLI** 経由、LM Studio 直叩きなし ※具体コマンド・切替仕様・到達経路は未確認） |
 | **Antigravity** | **オンデマンド** | `coding` | コーディング担当（独自 VM なし） | コーディング、AWS 基盤（CDK TypeScript / Lambda Python）開発・デプロイ、独立 PWA 作成、テスト、CLI 実行、API 経由の Artifacts/Memory 管理 | 外部サービス（Gmail 等）の日常代行、無検閲・表現制約緩和が必要な推論・創作（Featherless AI への直接呼出も含め OpenClaw ローカルへ委譲）、スマホからの即時窓口 | **独自 VM を持たず、常駐エージェント（Meta Muse / OpenClaw）の VM 内またはユーザー環境（IDE）上で動作**（セッション継続可。個別プロジェクト記憶はローカル IDE 機能へ委譲） |
 
 ---
@@ -119,7 +119,7 @@ flowchart TB
 | :--- | :--- | :--- | :--- | :--- |
 | **Antigravity（IDE / CLI）**<br>（`coding`） | **同期 CLI**（自宅 VPN 経由 SSH 等 ※到達経路未確認。Featherless へは直接呼ばず OpenClaw へ委譲） | —（自己実行） | **非同期**<br>（Muse メール経由・認証情報禁止） | **同期 HTTP**（`coding` / `shared` + `allowed_apps`） |
 | **OpenClaw（ローカル・常駐）**<br>（Windows / `secretary`②・`uncensored`） | —（自己実行・大規模推論時はパワーアップモードで Featherless AI API 使用、クレデンシャル送信禁止） | **自 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可 ※CLI 仕様未確認） | **非同期**<br>（Muse メール経由・認証情報禁止） | **同期 HTTP**（`secretary` / `uncensored` / `shared` + `allowed_apps`） |
-| **Meta Muse（常駐）**<br>（スマホ ＋ クラウド常駐 VM / `secretary`①） | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由） | **クラウド常駐 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可 ※CLI 仕様未確認） | —（自己実行） | **同期 HTTP**（目標・`secretary` / `shared` + `allowed_apps` ※認証仕様未確認） |
+| **Meta Muse（常駐）**<br>（スマホ ＋ クラウド常駐 VM / `secretary`①） | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由） | **クラウド常駐 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可、非対話実行は実機確認済み） | —（自己実行） | **同期 HTTP**（`secretary` / `shared` + `allowed_apps`、Bearer トークン・実機確認済み） |
 
 ### 3.2 オンデマンド実行モデル（常駐 VM・ユーザー環境での Antigravity 実行）
 
@@ -153,16 +153,16 @@ flowchart TD
 
 ---
 
-## 4. AWS 個人専用クラウド基盤設計（構築予定）
+## 4. AWS 個人専用クラウド基盤設計（構築・デプロイ済み）
 
 > [!NOTE]
-> 本セクションに記載する AWS リソースおよびディレクトリ（`infra/`・`backend/`・`web/`）は **これから構築予定の設計仕様** です。現時点ではリポジトリ内にコード未配置・AWS 未デプロイです。
+> 本セクションに記載する AWS リソースおよびディレクトリ（`infra/`・`backend/`・`web/`）は **実装・デプロイ済みで実運用中** です（2026-12-11 時点で Meta Muse からの一覧・登録・レコード・バンドル API 呼び出しと、独立 PWA の実データ運用を確認済み）。
 
-### 4.1 技術スタックと予定ディレクトリ構成
-- **IaC**: **AWS CDK（TypeScript）** → `infra/`（構築予定）
-- **バックエンド API**: **AWS Lambda（Python）** + **Amazon API Gateway（HTTP API）** → `backend/`（構築予定）
+### 4.1 技術スタックとディレクトリ構成
+- **IaC**: **AWS CDK（TypeScript）** → `infra/`
+- **バックエンド API**: **AWS Lambda（Python）** + **Amazon API Gateway（HTTP API）** → `backend/`
 - **データ正本**: **Amazon DynamoDB**（シングルテーブル設計）
-- **PWA 配信**: **Amazon CloudFront + Amazon S3**（OAC・パブリックアクセスブロック ON） → `web/`（構築予定）
+- **PWA 配信**: **Amazon CloudFront + Amazon S3**（OAC・パブリックアクセスブロック ON） → `web/`
 - **対象クライアント**: **Android / PC（Chrome 等）**（※**iOS 端末はサポート対象外**）
 - **コスト方針**: 個人利用の従量課金最小構成とし、NAT Gateway や常時起動の RDS/Aurora は配置しない。
 
@@ -184,13 +184,13 @@ flowchart TD
    - **ロール可視性制御（`allowed_roles`）**: トークンごとに `allowed_roles`（読込・書込可能なロールスコープ）を紐づけ、**Memory と Artifact の双方で許可外のロール限定アイテム（例：`coding` トークンからの `secretary` / `uncensored` アイテム取得・書込）を API 層で物理的に遮断** する。
    - **アプリ別アクセス制御（`allowed_apps` / `deployable_apps`）**: トークンごとに `allowed_apps`（例：`["my-tool"]`、汎用データ API 用）と `deployable_apps`（例：`["*"]` や特定 slug、PWA バンドル API 用・未指定時は `[]`）を設定し、最小権限アクセスを制御する。
    - トークンのハッシュ値およびスコープ定義は **AWS Systems Manager Parameter Store（SecureString）** に保持し、平文トークンをコードや Git に残さない。
-   - ※**Meta Muse の外部 HTTP 連携仕様は未確認**（カスタムヘッダーの Bearer トークン対応か OAuth2 対応かは実機設定時に確認）。API Gateway HTTP API であれば Cognito JWT と Lambda Authorizer の双方を並存できる。
+   - **Meta Muse の外部 HTTP 連携は実機確認済み**（2026-12-11）: カスタムヘッダーの Bearer トークンで `/agent/*` を直接呼び出せる。ただし Meta Muse 環境では平文トークンを環境変数に置かず、ネイティブのシークレット保管機構（Secure Vault）に登録し、専用ヘルパー経由で呼び出す運用とする（[docs/api-patterns.md](./api-patterns.md) 参照）。
 
 ### 4.3 DynamoDB シングルテーブル設計
 
 DynamoDB は **1 アイテム最大 400KB**（日本語 Markdown でおおよそ 10 万文字弱）の容量があるため、初期構成ではメタデータと Markdown 本文（`body_md`）および各 PWA の構造化レコードを 1 テーブルに格納し、運用をシンプルに保ちます。
 
-- **テーブル名（予定）**: `agent-hub-items`
+- **テーブル名**: `agent-hub-items`
 - **キー設計**:
   - **最新アイテム（Artifacts / Memory）**: `PK = ITEM#<id>`, `SK = META`
   - **Memory 更新履歴スナップショット（ロールバック用）**: `PK = ITEM#<id>`, `SK = VER#<6桁ゼロ埋め>`（例：`VER#000001`、辞書順ソート保証のためゼロ埋め必須）。**`ttl` 属性を付与し、退避から約 3 ヶ月（90 日）後に DynamoDB TTL で自動削除** する。
@@ -276,7 +276,7 @@ https://<cloudfront-domain>/
    - **パワーアップモード（Featherless AI バックエンド・`https://api.featherless.ai/v1`）**: 同じ Identity / Soul のまま、ローカル GPU で動かない大規模モデル・長文処理を行うクラウドモード。Antigravity からは直接呼び出さず、OpenClaw（ローカル）側でのみ使用する（Identity / Soul を維持したまま CLI・設定で切り替える具体仕様は **実機未確認**）。
      - **必須ガードレール**: ① **クレデンシャル・AWS トークン・自宅 VPN/LAN 詳細の送信厳禁**（クレデンシャルを含まない `private_cloud` の極秘・無検閲相談は送信可）、② **クレデンシャルを扱ったセッションからの途中切替禁止**（含まない通常会話は途中切替可）、③ **Identity / Soul へのクレデンシャル直書き禁止**（個人の好み・設定等は記載可）。
 2. **Antigravity（オンデマンド同期 CLI / 常駐 VM 内実行）**
-   - 独自 VM を持たず、常駐エージェント（Meta Muse / OpenClaw）の自 VM 内で新規 Artifact PWA の生成やスクリプト・コード修正・技術調査を CLI 経由で同期実行する（セッション継続可、具体的な非対話コマンドは実機未確認）。VM 内のクレデンシャル参照は可。
+   - 独自 VM を持たず、常駐エージェント（Meta Muse / OpenClaw）の自 VM 内で新規 Artifact PWA の生成やスクリプト・コード修正・技術調査を CLI 経由で同期実行する（非対話コマンドとセッション継続は Meta Muse VM で実機確認済み〔OpenClaw VM でも同様に動作する前提〕: `agy --output-format json -p='...'` で `conversation_id` を取得し、`agy --conversation <ID> -p='...'` で再開、直近の会話は `agy -c` でも継続可。ツール使用時は `--sandbox --dangerously-skip-permissions` が必要だが、併用時は sandbox の隔離が効かない前提で扱う〔[docs/agent-delegation.md §6.2](./agent-delegation.md#62-常駐-vm-内で-antigravity-に開発を任せるmeta-muse--openclaw--antigravity) の注意を参照〕。`-p` は次の引数をプロンプトとして取るため `-p='...'` 形式が安全。リモート操作デーモンは VM 再起動後に自動復旧しない）。VM 内のクレデンシャル参照は可。
 3. **AWS 個人専用クラウド API（共通 Memory / Artifact / アプリデータ読み書き）**
    - 各エージェントが API Gateway 経由で `agent-hub-items` を読み書きする。API 仕様例は [docs/api-patterns.md](./api-patterns.md) を参照。
 
