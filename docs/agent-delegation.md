@@ -219,4 +219,5 @@ OpenClaw（ローカル）で通常モード（LM Studio）からパワーアッ
 ## 関連ドキュメント
 - 全体設計書（正本）: [docs/architecture.md](./architecture.md)
 - タスク移譲スキル: [.agents/skills/agent-hub-delegation/SKILL.md](../.agents/skills/agent-hub-delegation/SKILL.md)
+- Gemini Tasks 実行スキル: [.agents/skills/agent-hub-gemini-tasks/SKILL.md](../.agents/skills/agent-hub-gemini-tasks/SKILL.md)
 - API・CLI 呼び出しリファレンス: [docs/api-patterns.md](./api-patterns.md)

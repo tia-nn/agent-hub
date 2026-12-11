@@ -51,7 +51,9 @@ agent-hub/
 ├── .agents/skills/                   # 全エージェント共通スキル
 │   ├── agent-hub-artifacts/          # Artifacts（独立 PWA / doc・バンドル API・汎用データ API）スキル
 │   │   └── SKILL.md
-│   └── agent-hub-delegation/         # タスク移譲（4ロール判定・連携実行）スキル
+│   ├── agent-hub-delegation/         # タスク移譲（4ロール判定・連携実行）スキル
+│   │   └── SKILL.md
+│   └── agent-hub-gemini-tasks/       # Gemini Tasks（ドライブ巡回・タスク実行）スキル／プロンプト定義
 │       └── SKILL.md
 ├── templates/
 │   ├── artifact.md                   # Artifact テンプレート（GitHub / DynamoDB 共通スキーマ）
@@ -80,3 +82,11 @@ agent-hub/
 
 ### 2. AWS 個人専用クラウドのデプロイ・設定
 `infra/`（AWS CDK TypeScript）・`backend/`（Lambda Python）・`web/`（独立 PWA 群・管理画面 `/apps/hub/`）をデプロイし、Cognito 認証付き PWA およびロール・アプリ権限分離されたエージェント用 HTTP API（`AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN`）を有効化します。設計詳細は [docs/architecture.md](./docs/architecture.md) を参照してください。
+
+### 3. 各エージェントへの連携手段の準備・確認
+エージェント間でタスクを移譲できるよう、以下の接続先・CLI・入出力先を各環境で準備・確認します（実アドレス・実 ID・接続情報・クレデンシャルは各環境独自の仕組みで管理し、本リポジトリには記載しません）。
+
+- **Meta Muse（Muse メールアドレスの確認）**: 他エージェントや人間から非同期で依頼を送るための **Muse メールアドレス** を確認し、依頼元側へ控えておく（外部経路のため認証情報・クレデンシャルの送信は禁止）。
+- **Antigravity CLI の準備**: 常駐エージェント（Meta Muse / OpenClaw）の VM 内でオンデマンド同期実行できるよう **Antigravity CLI（`agy`）** を導入・認証しておく（非対話実行・セッション継続や注意点は [docs/agent-delegation.md §6.2](./docs/agent-delegation.md#62-常駐-vm-内で-antigravity-に開発を任せるmeta-muse--openclaw--antigravity) を参照）。
+- **OpenClaw CLI の準備**: Windows デスクトップ上で **OpenClaw CLI**（通常：LM Studio / パワーアップ：Featherless AI）を実行可能にし、他環境から同期呼び出しする場合は到達経路を確認して環境変数 `OPENCLAW_LOCAL_CLI` に設定する（具体コマンド・切替仕様・到達経路は実機確認後に確定）。
+- **Gemini Tasks 用スプレッドシート・入出力ファイル位置の確認**: 個人 Google アカウントの Google ドライブ（共有範囲は **「自分のみ（非公開）」** 固定）に **キュー用スプレッドシート** と **入出力フォルダ（`inbox/`・`outbox/`）** を用意し、シートおよび出力ファイルの配置場所を確認して依頼元側へ控える。あわせて [.agents/skills/agent-hub-gemini-tasks/SKILL.md](./.agents/skills/agent-hub-gemini-tasks/SKILL.md) のテンプレートを使って Gemini Tasks 側で 1日4回（6時間おき）の定時巡回を設定する（クレデンシャル・`uncensored` 内容は記載/受け渡し禁止。手順・列構成は [docs/agent-delegation.md §6.7](./docs/agent-delegation.md#67-gemini-tasks-へ依頼する各エージェント人間--gemini-tasks) を参照）。
