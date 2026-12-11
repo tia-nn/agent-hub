@@ -129,7 +129,7 @@ OpenClaw（ローカル）で通常モード（LM Studio）からパワーアッ
 - **前提**: 依頼元の常駐 VM（Meta Muse のクラウド常駐 VM、または OpenClaw のローカル常駐 VM）に Antigravity CLI と対象リポジトリがあること。
 - **手順**:
   1. §6.1 のチェックを行う。
-  2. 自 VM 内で Antigravity CLI を同期実行し、§6.1 の依頼内容を渡す（Meta Muse VM 内では非対話実行 `agy -p` を実機確認済み。ツール使用時は `--sandbox --dangerously-skip-permissions` が必要。セッション継続の方法は **未確認**。なお利用枠・レート制限の都合で委譲せず、常駐エージェント自身が実装する判断も可）。
+  2. 自 VM 内で Antigravity CLI を同期実行し、§6.1 の依頼内容を渡す（Meta Muse VM 内では非対話実行とセッション継続を実機確認済み: `agy --output-format json -p='...'` の `conversation_id` を控え、`agy --conversation <ID> -p='...'` で再開できる。直近の会話は `agy -c` でも継続可。ツール使用時は `--sandbox --dangerously-skip-permissions` が必要。なお利用枠・レート制限の都合で委譲せず、常駐エージェント自身が実装する判断も可）。
   3. Antigravity は作業結果を **依頼元エージェントへ直接返す**。同じ VM の中で同期実行しているため、Git や AWS を経由する必要はない（結果の返し方の具体的な形式は **未確認**）。
   4. 依頼元は受け取った結果を確認し、ユーザーへ報告する。
 - **渡すもの／渡さないもの**: VM 内に設定済みのクレデンシャルを Antigravity が参照することは可。ただし、そのクレデンシャルを成果物・コミット・AWS・Muse メールに書き写させない。
@@ -181,7 +181,7 @@ OpenClaw（ローカル）で通常モード（LM Studio）からパワーアッ
 
 - **OpenClaw（ローカル）CLI 仕様**: 具体的な実行コマンド・サブコマンド・引数、および Identity / Soul を維持したまま LM Studio ↔ Featherless AI を切り替える CLI フラグ・設定方法（未確認）。
 - **Linux → Windows 到達経路**: Antigravity ワークスペースから Windows デスクトップ上の OpenClaw CLI を同期実行するための経路（自宅 VPN 経由 SSH ラッパー等。確認後に呼び出し元の環境変数 `OPENCLAW_LOCAL_CLI` へ設定）（未確認）。
-- **Antigravity（オンデマンド）のセッション継続仕様**: 非対話実行自体は Meta Muse VM 内で実機確認済み（`agy -p`、ツール使用時は `--sandbox --dangerously-skip-permissions`）。セッション継続のコマンド仕様、および作業結果を依頼元エージェントへ直接返す形式は未確認。リモート操作デーモンは VM 再起動後に自動復旧しない。
+- **Antigravity（オンデマンド）の非対話実行とセッション継続**: Meta Muse VM 内で実機確認済み（2026-12-11）。`agy --output-format json -p='...'` で `conversation_id` を取得し、`agy --conversation <ID> -p='...'` で同じセッションを再開できる。直近の会話は `agy -c`（`--continue`）でも継続可。ツール使用時は `--sandbox --dangerously-skip-permissions` が必要で、`-p` は次の引数をプロンプトとして取るため `-p='...'` 形式が安全。作業結果を依頼元エージェントへ直接返す形式（標準出力の JSON で受ける想定）は未確認。リモート操作デーモンは VM 再起動後に自動復旧しない。
 - **Muse メールの依頼書式と返信の受け取り方**: 他エージェントから Muse メールで依頼するときの件名・本文の書式、および Meta Muse からの結果をどの経路で受け取るか（未確認）。
 - **Meta Muse の外部 HTTP 連携仕様**: 実機確認済み（2026-12-11）。カスタムヘッダーの Bearer トークンで `/agent/*` を直接呼び出せる。平文トークンは環境変数に置かず、Meta Muse のネイティブなシークレット保管機構に登録して専用ヘルパー経由で使う。GitHub 操作は `gh` CLI 認証が Meta Muse VM 内で完了できないため、公式 GitHub コネクター経由とする。Muse メールのアドレス自体は設定済みだが、依頼書式と返信経路は上記の通り未確認。
 

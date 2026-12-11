@@ -276,7 +276,7 @@ https://<cloudfront-domain>/
    - **パワーアップモード（Featherless AI バックエンド・`https://api.featherless.ai/v1`）**: 同じ Identity / Soul のまま、ローカル GPU で動かない大規模モデル・長文処理を行うクラウドモード。Antigravity からは直接呼び出さず、OpenClaw（ローカル）側でのみ使用する（Identity / Soul を維持したまま CLI・設定で切り替える具体仕様は **実機未確認**）。
      - **必須ガードレール**: ① **クレデンシャル・AWS トークン・自宅 VPN/LAN 詳細の送信厳禁**（クレデンシャルを含まない `private_cloud` の極秘・無検閲相談は送信可）、② **クレデンシャルを扱ったセッションからの途中切替禁止**（含まない通常会話は途中切替可）、③ **Identity / Soul へのクレデンシャル直書き禁止**（個人の好み・設定等は記載可）。
 2. **Antigravity（オンデマンド同期 CLI / 常駐 VM 内実行）**
-   - 独自 VM を持たず、常駐エージェント（Meta Muse / OpenClaw）の自 VM 内で新規 Artifact PWA の生成やスクリプト・コード修正・技術調査を CLI 経由で同期実行する（非対話コマンドは実機確認済み: `agy -p`、ツール使用時は `--sandbox --dangerously-skip-permissions` が必要。セッション継続の具体仕様は未確認。リモート操作デーモンは VM 再起動後に自動復旧しない）。VM 内のクレデンシャル参照は可。
+   - 独自 VM を持たず、常駐エージェント（Meta Muse / OpenClaw）の自 VM 内で新規 Artifact PWA の生成やスクリプト・コード修正・技術調査を CLI 経由で同期実行する（非対話コマンドとセッション継続は実機確認済み: `agy --output-format json -p='...'` で `conversation_id` を取得し、`agy --conversation <ID> -p='...'` で再開、直近の会話は `agy -c` でも継続可。ツール使用時は `--sandbox --dangerously-skip-permissions` が必要。`-p` は次の引数をプロンプトとして取るため `-p='...'` 形式が安全。リモート操作デーモンは VM 再起動後に自動復旧しない）。VM 内のクレデンシャル参照は可。
 3. **AWS 個人専用クラウド API（共通 Memory / Artifact / アプリデータ読み書き）**
    - 各エージェントが API Gateway 経由で `agent-hub-items` を読み書きする。API 仕様例は [docs/api-patterns.md](./api-patterns.md) を参照。
 
