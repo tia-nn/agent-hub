@@ -1,23 +1,23 @@
 # Antigravity 用運用ガイド
 
-Antigravity は本マルチエージェント基盤における **`coding` ロール（開発・AWS 基盤構築・独立 PWA 開発・API/CLI 実行ハブ）** です。共通憲法は [AGENTS.md](../AGENTS.md)、設計詳細は [docs/architecture.md](../docs/architecture.md) を参照してください。
+Antigravity は本マルチエージェント基盤における **`coding` ロール（ステートレスなコーディング・AWS 基盤構築・独立 PWA 開発・API/CLI 実行ワーカー）** です。共通憲法は [AGENTS.md](../AGENTS.md)、設計詳細は [docs/architecture.md](../docs/architecture.md) を参照してください。
 
 ## 1. 役割と担当範囲
 - **担当ロール**: `coding`（識別子 `author_agent`: `antigravity`）
 - **参照・更新可能なデータ（AWS API 連携時）**:
   - `role_scopes` が `shared` または `coding` の Memory / Artifact のみ（`secretary` / `uncensored` 限定データは API 層で遮断）。
   - 個別プロジェクト固有の記憶は **Antigravity ネイティブの仕組みへ委譲** し、DynamoDB の `coding` メモリには複数プロジェクト横断の最小限の方針のみを置く。
-  - `allowed_apps`（例：`["ideas"]`）の範囲で `/agent/apps/{slug}/records` を読み書きできる。
+  - `allowed_apps`（例：`["my-tool"]`）の範囲で `/agent/apps/{slug}/records` を読み書きできる。
 - **担当**: コード生成・編集、AWS 基盤（CDK TypeScript / Lambda Python / S3+CloudFront 独立 PWA）の開発・デプロイ、テスト、`git` / `gh` によるリポジトリ管理、`curl` による AWS API 呼び出し、OpenClaw（ローカル）CLI 呼び出し
 - **独立 PWA Artifact 開発方針**: 各 `/apps/<app-slug>/`（Android / PC Chrome 等向け、**iOS 端末はサポート対象外**）は厳格な CSP（`script-src 'self'`）に適合させるため **`index.html` + `app.js` 分離構成（インライン `<script>` 禁止）** とし、Markdown 描画時は必ず `DOMPurify` でサニタイズする。
 - **利用する SKILL**: [.agents/skills/multi-agent-hub/SKILL.md](../.agents/skills/multi-agent-hub/SKILL.md)
 
 ---
 
-## 2. Antigravity 呼び出しの 2 パターン
+## 2. 実行モデル（ステートレス実行と IDE からの依頼）
 
-1. **パターン ①（ステートレス／自己完結タスク）**: 新規 Artifact PWA 実装、単発スクリプト、技術調査、AWS API / リモート repo のみで完結するタスク → **同期 CLI 呼び出し対象**（※具体的な非対話コマンド・外部端末からの到達経路は実機未確認）。
-2. **パターン ②（ローカルワークスペース依存タスク）**: 端末ローカルに開いている進行中プロジェクトの修正、未コミット差分・ローカル環境・ネイティブ記憶前提の継続作業 → **外部から同期呼び出し不可**。**アイデアメモ用 Artifact PWA（`/apps/ideas/`）** に `/agent/apps/ideas/records`（またはブラウザ入力）でメモを残し、ローカル端末で対象プロジェクトを開いた際に確認・消化する。
+1. **ステートレス実行（常駐エージェント VM 内）**: 常駐エージェント（**Meta Muse のクラウド常駐 VM** または **OpenClaw のローカル常駐 VM**）の内部で Antigravity CLI として同期実行され、1 タスク完結で終了する（※具体的な非対話コマンドは実機未確認）。実行時は自 VM 内のクレデンシャル参照可（外部・DB・メール転記は禁止）。
+2. **Antigravity IDE（ローカル作業時の発信元）**: 人間がローカル端末で開いている Antigravity IDE は外部から呼び出す宛先にはしないが、**発信元**として OpenClaw（同期 CLI）や Meta Muse（Muse メール）へタスクを依頼できる。
 
 ---
 
@@ -41,7 +41,6 @@ Antigravity は本マルチエージェント基盤における **`coding` ロ�
 1. **AWS 個人専用クラウド API**
    - 実行環境の環境変数 `AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` を用い、`curl` + `jq` で呼び出す。
    - Memory 更新時は `POST`（新規）と `PUT`（`expected_version` 指定）を使い分ける。Artifact 登録時は必ず `role_scopes` を明示指定する（未指定は `400`）。非公開 PWA のソースはロール別 Private リポジトリで管理し、`infra/scripts/deploy_pwa.sh` で個別デプロイする。
-   - ローカル改修依頼の確認・完了反映には `/agent/apps/ideas/records` を利用する。
 2. **OpenClaw（ローカル）を呼ぶとき（同期 CLI）**
    - 外部クラウドへ出さない完全ローカル推論や、無検閲・表現制約緩和が必要な推論（大規模推論時は OpenClaw 側のパワーアップモード〔Featherless AI バックエンド〕を使用）の窓口として **OpenClaw CLI 経由で同期呼び出し** する（LM Studio 直叩きなし、環境変数 `OPENCLAW_LOCAL_CLI` を使用。具体コマンド・到達経路は実機未確認）。
    - クレデンシャルはエージェント間で受け渡さない。

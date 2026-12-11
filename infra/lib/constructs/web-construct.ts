@@ -5,7 +5,7 @@ import * as s3 from "aws-cdk-lib/aws-s3";
 import { Construct } from "constructs";
 
 /**
- * 独立 PWA 群（/apps/hub/, /apps/ideas/, /auth/callback/ 等）を配信する
+ * 独立 PWA 群（/apps/hub/, /auth/callback/ 等）を配信する
  * S3（OAC・非公開）+ CloudFront（厳格 CSP・サブディレクトリ index.html 補完）構成。
  */
 export class WebConstruct extends Construct {

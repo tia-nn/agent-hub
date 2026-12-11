@@ -35,8 +35,8 @@ description: >-
 1. **外部クラウドへ一切出さない完全ローカル推論が必要** → **OpenClaw（ローカル / LM Studio）** へ OpenClaw CLI で同期呼出（LM Studio 直叩きなし、クレデンシャル受け渡しは行わない）。
 2. **無検閲・表現制約緩和が必要 (`uncensored`)** → すべて **OpenClaw（ローカル）** へ OpenClaw CLI で同期移譲する（**Antigravity から Featherless AI を直接呼ばない**。大規模推論時は OpenClaw 側が同一 Identity/Soul のパワーアップモード〔Featherless AI バックエンド、クレデンシャル送信禁止〕で処理する）。
 3. **コーディング・開発 (`coding`)**:
-   - **パターン ①（ステートレス／自己完結）**: 新規独立 PWA や単発スクリプト・調査 → そのまま同期実行し、必要に応じて AWS へ登録。
-   - **パターン ②（ローカルワークスペース依存）**: 未開の別ローカルプロジェクト改修メモを残す場合 → `/agent/apps/ideas/records` へ記録し、対象プロジェクトを開いた際に確認・実行。
+   - 常駐エージェント（Meta Muse / OpenClaw）の **自 VM 内で Antigravity（ステートレス CLI）を同期実行** する（自 VM 内クレデンシャル参照可。ただし GitHub / AWS / Featherless AI / Muse メールへの転記・送信は禁止）。
+   - Antigravity IDE（ローカル作業中）から秘書エージェントへ依頼する場合は、OpenClaw（同期 CLI）または Meta Muse（Muse メール）へ移譲する。
 4. **スマホ起点・スケジュール/メール/外部サービス操作 (`secretary`)** → **Meta Muse**（**Muse メール経由**・認証情報・クレデンシャル送信禁止）。
 
 ---

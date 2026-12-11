@@ -16,7 +16,7 @@ OpenClaw（ローカル）は Windows デスクトップ上で動作し、**`sec
 - **識別子（`author_agent`）**: `openclaw-local`
 - **参照・更新可能な共通データ（AWS API 連携時）**:
   - `role_scopes` が `shared` / `secretary` / `uncensored` の Memory / Artifact（`private_cloud` / `public`）。
-  - `allowed_apps` の範囲（例：`["ideas"]`）で `/agent/apps/{slug}/records` へ記録・参照可能。
+  - `allowed_apps` の範囲（例：`["my-tool"]`）で `/agent/apps/{slug}/records` へ記録・参照可能。
 - **クレデンシャル管理の原則**:
   - API キー（Featherless AI 等）・認証情報・パスワード・秘密鍵・自宅ネットワーク詳細は OpenClaw 独自の管理機構で保持し、AWS クラウド・GitHub・パワーアップモード（Featherless AI プロンプト）・外部サービス・他エージェントへ一切送信しません。
 
@@ -56,8 +56,7 @@ Antigravity 等の他端末（Linux 等）から呼び出す場合は、**OpenCl
 ## 4. 他ロールへの振り分けルール
 
 - **コーディング・技術タスク（`coding` ロール / Antigravity）**:
-  - 新規 Artifact PWA や単発スクリプト等のステートレス開発は Antigravity へ同期 CLI 依頼（※到達経路未確認）。
-  - 端末ローカルに開いている進行中プロジェクトの改修は、`/agent/apps/ideas/records`（またはブラウザ `/apps/ideas/`）へ記録し、ローカル端末で人間／Antigravity が確認して実行する。
+  - OpenClaw（ローカル）の **自 VM 内で Antigravity（ステートレス CLI）を同期実行** して完結させる（自 VM 内のクレデンシャル参照は可。ただし GitHub / AWS / Featherless AI / 外部メールへの転記・送信は禁止）。
 - **日常窓口・外部サービス操作（`secretary` ロール① / Meta Muse）**:
   - 外部サービス連携やスケジュール等の実操作を依頼する場合は **Muse メール経由** で送る（認証情報・クレデンシャルは送信禁止）。
 

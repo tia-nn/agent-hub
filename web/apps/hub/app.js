@@ -502,7 +502,7 @@
     const slugInput = document.createElement("input");
     slugInput.type = "text";
     slugInput.name = "app_slug";
-    slugInput.placeholder = "pwa 時は必須（例: hub, ideas）";
+    slugInput.placeholder = "pwa 時は必須（例: hub, my-tool）";
     slugInput.value = isEdit && existing.app_slug ? existing.app_slug : "";
     fields.appendChild(makeFieldGroup("app_slug（PWA 時）", slugInput));
 

@@ -28,12 +28,12 @@ def main() -> int:
     parser.add_argument(
         "--apps",
         default="",
-        help="カンマ区切りの汎用データ API 許可アプリスラッグ（例: ideas）",
+        help="カンマ区切りの汎用データ API 許可アプリスラッグ（例: my-tool）",
     )
     parser.add_argument(
         "--deployable-apps",
         default="",
-        help="カンマ区切りの PWA バンドルデプロイ許可アプリスラッグ（例: * または ideas,my-tool）",
+        help="カンマ区切りの PWA バンドルデプロイ許可アプリスラッグ（例: * または my-tool,diary）",
     )
     args = parser.parse_args()
 

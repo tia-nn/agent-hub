@@ -22,7 +22,7 @@
   - ※秘書・無検閲ロールのシステムプロンプト／ペルソナは **各エージェント側（Meta Muse / OpenClaw ローカル）の Identity / Soul** に委譲し、`agent-hub` 側では定義しません。通常モードのローカル LLM への **LM Studio API 直叩きはまずは行わず、すべて OpenClaw CLI 経由** で呼び出します。
   - ※**Featherless AI は独立エージェントではなく OpenClaw（ローカル）のパワーアップ用バックエンド（同一 Identity / Soul）** として位置づけ、Antigravity（`coding`）からは直接呼び出しません（`uncensored` ロールの窓口を OpenClaw に一本化）。
 - **2つの軸（同期ファースト前提のシンプル構成）**:
-  - **Artifacts**: **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離構成。`agent-hub` 管理画面自体も 1 つの Artifact PWA `/apps/hub/`〔Artifacts / Memory の **2タブ構成**〕として提供、外出先思いつきやローカル作業依頼を溜める **アイデアメモ用 Artifact PWA〔例：`/apps/ideas/`〕** も独立 PWA として運用）＋ 必要に応じて Markdown 成果物
+  - **Artifacts**: **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離構成。`agent-hub` 管理画面自体も 1 つの Artifact PWA `/apps/hub/`〔Artifacts / Memory の **2タブ構成**〕として提供）＋ 必要に応じて Markdown 成果物
   - **Memory**: ロール可視性（`shared` / `secretary` / `coding` / `uncensored`）で分離された共通メモリ（※個別プロジェクトの記憶は Antigravity ネイティブ機能へ委譲）
 
 実データの扱いと公開範囲を分離するため、以下の **2層構造** を採用しています（各ツールのクレデンシャル管理は各エージェント独自の仕組みへ委譲し、`agent-hub` 内では管理しません）。
@@ -34,17 +34,19 @@
 flowchart TB
     User["ユーザー（Android / PC ブラウザ・各独立 PWA）"]
 
-    subgraph Mobile["モバイル環境"]
-        Muse["Meta Muse（秘書ロール①・スマホアプリ）"]
+    subgraph Mobile["モバイル・クラウド常駐環境（Meta Muse）"]
+        Muse["Meta Muse（常駐 / secretary・クラウド側常駐 VM 保有）"]
+        MuseAGY["Antigravity CLI（ステートレス / Meta Muse VM 内で同期実行）"]
         MuseMail["Muse メール（Meta Muse への非同期依頼窓口）"]
     end
 
-    subgraph Linux["Linux ワークスペース"]
-        AGY["Antigravity（コーディングロール・ステートレス同期 CLI / ローカル開発）"]
+    subgraph LocalIDE["ローカル開発環境（発信元）"]
+        AGY["Antigravity IDE（ローカル作業から秘書エージェントへ依頼可）"]
     end
 
-    subgraph Windows["Windows デスクトップ"]
-        OCLocal["OpenClaw ローカル（秘書ロール② / 無検閲ロール・LM Studio / Featherless AI）"]
+    subgraph Windows["Windows デスクトップ常駐環境（OpenClaw）"]
+        OCLocal["OpenClaw ローカル（常駐 / secretary・uncensored・LM Studio / Featherless AI）"]
+        OCAGY["Antigravity CLI（ステートレス / OpenClaw VM 内で同期実行）"]
     end
 
     subgraph GitHubRepo["GitHub パブリックリポジトリ agent-hub（public）"]
@@ -52,7 +54,7 @@ flowchart TB
     end
 
     subgraph AWS["AWS 個人専用クラウド（private_cloud）"]
-        CF["CloudFront + S3（OAC・厳格CSP・/apps/hub/ 2タブ管理PWA ＋ /apps/ideas/ 等）"]
+        CF["CloudFront + S3（OAC・厳格CSP・/apps/hub/ 2タブ管理PWA 等）"]
         Cognito["Cognito User Pool（セルフサインアップ無効・MFA・/auth/callback 共通）"]
         APIGW["API Gateway HTTP API（Cognito JWT / ロール・アプリ別 Bearer 認証）"]
         Lambda["Lambda Python（CRUD API / Authorizer〔allowed_roles, allowed_apps〕）"]
@@ -63,16 +65,19 @@ flowchart TB
         Featherless["Featherless AI（OpenClaw パワーアップ用バックエンド API）"]
     end
 
-    User -->|"各独立 PWA 取得・閲覧（/apps/ideas/ 含む）"| CF
+    User -->|"各独立 PWA 取得・閲覧"| CF
     User -->|"PKCE ログイン"| Cognito
     User -->|"JWT 付き API 呼出"| APIGW
     User --> Muse
-    User -->|"ローカルプロジェクト作業指示（アイデアメモ確認後）"| AGY
+    User -->|"ローカル開発・秘書依頼"| AGY
     User --> OCLocal
 
     CF -.->|"HTML/JS/CSS（実データなし）"| User
     APIGW --> Lambda
     Lambda --> DDB
+
+    Muse -->|"自 VM 内で同期 CLI 実行"| MuseAGY
+    OCLocal -->|"自 VM 内で同期 CLI 実行"| OCAGY
 
     AGY -->|"git / gh CLI（コード・設計のみ）"| Repo
     AGY -->|"HTTPS + Bearer（coding / shared / allowed_apps）"| APIGW
@@ -82,60 +87,61 @@ flowchart TB
 
     OCLocal -->|"パワーアップモード（クレデンシャル送信禁止）"| Featherless
     OCLocal <-->|"HTTPS + Bearer（secretary / uncensored / shared / allowed_apps）"| APIGW
+    OCAGY -->|"HTTPS + Bearer（coding / shared / allowed_apps）"| APIGW
 
     Muse <-->|"AWS HTTP API（目標・仕様未確認）"| APIGW
+    MuseAGY -->|"HTTPS + Bearer（coding / shared / allowed_apps）"| APIGW
 ```
 
 ---
 
-## 2. 各エージェントの役割と責務境界
+## 2. 各エージェントの役割と責務境界（常駐 / ステートレス区分）
 
-| エージェント | 担当ロール | 位置づけ | 強み・担当領域 | やらないこと（移譲すべき作業） | 実行環境・接続手段 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Antigravity** | `coding` | 開発・自動化・ハブ役 | コーディング、AWS 基盤（CDK TypeScript / Lambda Python）開発・デプロイ、独立 PWA 作成、テスト、CLI 実行、API 経由の Artifacts/Memory 管理（個別プロジェクト記憶は Antigravity ネイティブ機能へ委譲） | 外部サービス（Gmail 等）の日常代行、無検閲・表現制約緩和が必要な推論・創作（Featherless AI への直接呼出も含め OpenClaw ローカルへ委譲）、スマホからの即時窓口 | ・クラウド API（ステートレス）<br>・ローカルワークスペース（Antigravity 2.0：`git`, `gh`, `cdk`, `curl`, SKILL 等で対話実行） |
-| **Meta Muse** | `secretary` | 個人秘書①（日常・外部窓口） | スマホからの自律タスク実行、外部アプリ連携（スケジュール・メール・SNS 等）、情報収集と Muse メール窓口での受付（※Identity/Soul は Meta Muse 側で管理） | ローカルコード編集、認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論 | スマホアプリ（コネクター ※API 連携仕様は未確認）＋ **Muse メール経由** |
-| **OpenClaw（ローカル）** | `secretary` / `uncensored` | 個人秘書②（ローカル・無検閲の統合窓口） | 外部クラウド送信ゼロの完全ローカル推論、無検閲対応、個人秘書の機密相談、**通常モード（LM Studio）** と **パワーアップモード（Featherless AI・同一 Identity/Soul・`private_cloud` の極秘相談含む送信可）** の使い分け（※Identity/Soul は OpenClaw 管理） | リポジトリ全体の大規模コード変更（`coding` ロールへ委譲）、クレデンシャル・接続秘匿情報の外部／Featherless バックエンド送信 | Windows デスクトップ（**OpenClaw CLI** 経由、LM Studio 直叩きなし ※具体コマンド・切替仕様・到達経路は未確認） |
+本基盤では、エージェントを **常駐エージェント**（状態・対話窓口・常駐 VM を持つ）と **ステートレスエージェント**（常駐エージェントの VM 内で都度起動され 1 タスク完結で終了する）に区分します。
+
+| エージェント | 区分 | 担当ロール | 位置づけ | 強み・担当領域 | やらないこと（移譲すべき作業） | 実行環境・接続手段 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Meta Muse** | **常駐** | `secretary` | 個人秘書①（日常・外部窓口） | スマホからの自律タスク実行、外部アプリ連携（スケジュール・メール・SNS 等）、情報収集、**クラウド側常駐 VM でのステートレス Antigravity 実行**（※Identity/Soul は Meta Muse 側で管理） | ローカルコード編集の直接実行、認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論 | スマホアプリ ＋ **クラウド側常駐 VM**（外部からは **Muse メール経由**、API 連携仕様は未確認） |
+| **OpenClaw（ローカル）** | **常駐** | `secretary` / `uncensored` | 個人秘書②（ローカル・無検閲の統合窓口） | 外部クラウド送信ゼロの完全ローカル推論、無検閲対応、個人秘書の機密相談、**通常モード（LM Studio）** と **パワーアップモード（Featherless AI・同一 Identity/Soul・`private_cloud` の極秘相談含む送信可）** の使い分け、**自 VM 内でのステートレス Antigravity 実行**（※Identity/Soul は OpenClaw 管理） | 大規模コード実装の自前処理（自 VM 内の `coding` ロールへ委譲）、クレデンシャル・接続秘匿情報の外部／Featherless バックエンド送信 | Windows デスクトップ **ローカル常駐 VM**（**OpenClaw CLI** 経由、LM Studio 直叩きなし ※具体コマンド・切替仕様・到達経路は未確認） |
+| **Antigravity** | **ステートレス** | `coding` | コーディング実行ワーカー | コーディング、AWS 基盤（CDK TypeScript / Lambda Python）開発・デプロイ、独立 PWA 作成、テスト、CLI 実行、API 経由の Artifacts/Memory 管理 | 外部サービス（Gmail 等）の日常代行、無検閲・表現制約緩和が必要な推論・創作（Featherless AI への直接呼出も含め OpenClaw ローカルへ委譲）、スマホからの即時窓口 | **常駐エージェント（Meta Muse / OpenClaw）の VM 内で同期 CLI 実行**<br>（※ローカルの Antigravity IDE は発信元として秘書エージェントへ依頼可能。個別プロジェクト記憶はローカル IDE 機能へ委譲） |
 
 ---
 
-## 3. エージェント連携マップ・Antigravity 2パターン・ルーティング
+## 3. エージェント連携マップ・ルーティング
 
-タスクの移譲は **「その場で同期的に処理してもらう（同期ファースト）」** ことを基本とし、構造上同期呼び出しできない境界のみ非同期手段（Muse メール／アイデアメモ用 Artifact PWA `/apps/ideas/`）を用います。
+タスクの移譲は **「その場で同期的に処理してもらう（同期ファースト）」** ことを基本とし、構造上同期呼び出しできない境界（外部からの Meta Muse 宛て）のみ非同期手段（Muse メール）を用います。
 
 ### 3.1 発信元 × 宛先 連携マトリクス
 
 発信元によって同期呼び出しできる経路が異なるため、以下の到達性を前提にルーティングします。
 
-| 発信元 ＼ 宛先 | OpenClaw（ローカル）<br>（通常：LM Studio / パワーアップ：Featherless AI） | Antigravity パターン①（ステートレス） | Antigravity パターン②（ローカル依存） | Meta Muse | AWS 個人専用クラウド API |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Antigravity**<br>（Linux / `coding`） | **同期 CLI**（自宅 VPN 経由 SSH 等 ※到達経路未確認。Featherless へは直接呼ばず OpenClaw へ委譲） | —（自己実行） | —（ローカル端末開中なら直接対話） | **非同期**<br>（Muse メール経由・認証情報禁止） | **同期 HTTP**（`coding` / `shared` + `allowed_apps`） |
-| **OpenClaw（ローカル）**<br>（Windows / `secretary`②・`uncensored`） | —（自己実行・大規模推論時はパワーアップモードで Featherless AI API 使用、クレデンシャル送信禁止） | **同期 CLI**（到達可能時 ※未確認） | **非同期**<br>（`/agent/apps/ideas/records` 経由） | **非同期**<br>（Muse メール経由・認証情報禁止） | **同期 HTTP**（`secretary` / `uncensored` / `shared` + `allowed_apps`） |
-| **Meta Muse**<br>（スマホ / `secretary`①） | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由） | **直接 CLI 不可**<br>（原則 AWS API または人間経由） | **非同期**<br>（`/agent/apps/ideas/records` 経由 ※API仕様未確認） | —（自己実行） | **同期 HTTP**（目標・`secretary` / `shared` + `allowed_apps` ※認証仕様未確認） |
+| 発信元 ＼ 宛先 | OpenClaw（ローカル・常駐）<br>（通常：LM Studio / パワーアップ：Featherless AI） | Antigravity（ステートレス）<br>（`coding` CLI） | Meta Muse（常駐）<br>（`secretary`①） | AWS 個人専用クラウド API |
+| :--- | :--- | :--- | :--- | :--- |
+| **Antigravity（IDE / CLI）**<br>（`coding`） | **同期 CLI**（自宅 VPN 経由 SSH 等 ※到達経路未確認。Featherless へは直接呼ばず OpenClaw へ委譲） | —（自己実行） | **非同期**<br>（Muse メール経由・認証情報禁止） | **同期 HTTP**（`coding` / `shared` + `allowed_apps`） |
+| **OpenClaw（ローカル・常駐）**<br>（Windows / `secretary`②・`uncensored`） | —（自己実行・大規模推論時はパワーアップモードで Featherless AI API 使用、クレデンシャル送信禁止） | **自 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可 ※CLI 仕様未確認） | **非同期**<br>（Muse メール経由・認証情報禁止） | **同期 HTTP**（`secretary` / `uncensored` / `shared` + `allowed_apps`） |
+| **Meta Muse（常駐）**<br>（スマホ ＋ クラウド常駐 VM / `secretary`①） | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由） | **クラウド常駐 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可 ※CLI 仕様未確認） | —（自己実行） | **同期 HTTP**（目標・`secretary` / `shared` + `allowed_apps` ※認証仕様未確認） |
 
-### 3.2 Antigravity 呼び出しの 2 パターン整理
+### 3.2 ステートレス実行モデル（常駐 VM 内での Antigravity 実行）
 
-Antigravity への依頼は、**「端末ローカルに開いているプロジェクトの作業状態に依存するか」** で明確に 2 分されます。
-
-| 区分 | 対象タスクの例 | 同期呼び出し | 理由・制約 | 推奨する依頼・実行経路 |
-| :--- | :--- | :---: | :--- | :--- |
-| **パターン ①<br>ステートレス／自己完結タスク** | ・新規の独立 Artifact PWA 実装<br>・単発スクリプト作成、データ変換、技術調査<br>・リモート repo / AWS API だけで完結する独立タスク | **可能**<br>（CLI 経由） | 特定端末の未コミット差分や IDE セッション状態に依存せず、プロンプト（＋必要な公開 / AWS 情報）だけで自己完結して実行できるため | **その場で同期実行**（CLI 経由で呼び出し、生成した Artifact を AWS へ反映）<br>※実際の非対話 CLI コマンド・外部端末からの到達経路は**実機未確認** |
-| **パターン ②<br>ローカルワークスペース依存タスク** | ・端末ローカルに開いている進行中プロジェクトのコード修正<br>・未コミット変更・ローカル DB/Docker・秘匿 `.env` 前提の改修<br>・Antigravity ネイティブのプロジェクト記憶に依存する継続作業 | **不可**<br>（外部・別ロールから直接実行不可） | 対象ファイル・作業ツリー・ローカル環境・ネイティブ記憶が特定ローカル端末のワークスペースに閉じており、別ロールやスマホから安全に割り込めないため | **アイデアメモ用 Artifact PWA（`/apps/ideas/`）** に `/agent/apps/ideas/records`（またはブラウザ入力）で修正案やメモを残し、ローカル端末で該当プロジェクトを開いた際に Antigravity へ指示・消化する |
+- **ステートレス実行の基本**: コーディング・PWA 作成・スクリプト実行等の `coding` タスクは、依頼元である常駐エージェント（**Meta Muse のクラウド常駐 VM** または **OpenClaw のローカル常駐 VM**）の内部で **Antigravity CLI** を同期呼び出しして完結させます。
+- **クレデンシャルと成果物の扱い**:
+  - 常駐 VM 内でステートレス実行する際に、その VM が保持するクレデンシャルや環境変数が見えること自体は許容します（ただし GitHub・AWS DynamoDB・Featherless AI・Muse メールへの転記・送信は禁止）。
+  - ステートレス実行終了後に残すべきデータ・成果物は、AWS 個人専用クラウド（DynamoDB / S3）または Git リポジトリへ保存します。
+- **Antigravity IDE（ローカル作業）からの連携**: ローカル端末で人間が Antigravity IDE を開いて作業している場合は、IDE を外部から呼び出す対象（宛先）にはせず、**発信元**として OpenClaw（同期 CLI）や Meta Muse（Muse メール）へタスクを依頼します。
 
 ### 3.3 タスク移譲優先順位（ガードレール順）とルーティング決定木
 
-1. **機密・プライバシー境界の確認（最優先）**: クレデンシャル・接続秘匿情報は各エージェント独自の仕組みで管理し、エージェント間で受け渡さない。個人データ・極秘相談（`private_cloud`）は **AWS 個人専用クラウド** を正本とし（GitHub 公開禁止、クレデンシャル以外は Featherless AI 送信可）、外部クラウド推論へ一切出したくない完全ローカル処理が必要な場合は **OpenClaw（ローカル / LM Studio）** で処理する
-2. **コーディング・システム実行（`coding`）**: ステートレスなら **Antigravity 同期 CLI**、ローカルプロジェクト改修なら **アイデアメモ PWA（`/apps/ideas/`）→ ローカル Antigravity**
+1. **機密・プライバシー境界の確認（最優先）**: クレデンシャル・接続秘匿情報は各常駐環境のネイティブ管理に委譲し、エージェント間で受け渡さない（ステートレス実行時の自 VM 内参照は可、外部・DB・メール転記は禁止）。個人データ・極秘相談（`private_cloud`）は **AWS 個人専用クラウド** を正本とし（GitHub 公開禁止、クレデンシャル以外は Featherless AI 送信可）、外部クラウド推論へ一切出したくない完全ローカル処理が必要な場合は **OpenClaw（ローカル / LM Studio）** で処理する
+2. **コーディング・システム実行（`coding`）**: 常駐エージェント（Meta Muse / OpenClaw）の **自 VM 内で Antigravity（ステートレス CLI）を同期実行**
 3. **無検閲・表現制約緩和（`uncensored`）**: まず **OpenClaw（ローカル）** へ集約。ローカル LLM 性能を超える大規模・長文推論は **OpenClaw（ローカル）のパワーアップモード（Featherless AI バックエンド・クレデンシャル送信禁止）** で処理
 4. **日常秘書・外部サービス操作（`secretary`）**: **Meta Muse**（他エージェントからの依頼は **Muse メール経由**）
 
 ```mermaid
 flowchart TD
-    Start["タスク発生（前提：クレデンシャルは各環境で管理し受け渡さない）"] --> Q1{"外部クラウド推論へ一切出さない完全ローカル推論が必要か？"}
+    Start["タスク発生（前提：クレデンシャルは各常駐環境で管理し受け渡さない）"] --> Q1{"外部クラウド推論へ一切出さない完全ローカル推論が必要か？"}
     Q1 -->|"はい"| OC1["OpenClaw（ローカル / LM Studio）で処理"]
     Q1 -->|"いいえ"| Q2{"コード編集・CDK/CLI・PWA 開発が必要か？"}
-    Q2 -->|"はい"| Q2a{"ローカル端末の進行中プロジェクト状態に依存するか？"}
-    Q2a -->|"いいえ（ステートレス／自己完結）"| AGY1["Antigravity パターン①：同期 CLI で実行"]
-    Q2a -->|"はい（ローカルワークスペース依存）"| AGY2["Antigravity パターン②：/apps/ideas/ に記録し人間がローカルで指示"]
+    Q2 -->|"はい"| AGY1["常駐エージェント（Meta Muse / OpenClaw）の VM 内で Antigravity を同期 CLI 実行"]
     Q2 -->|"いいえ"| Q3{"無検閲・表現制約緩和が必要か？"}
     Q3 -->|"はい"| Q4{"ローカル LLM 性能を超える大規模推論・長文か？"}
     Q4 -->|"いいえ"| OC2["OpenClaw（ローカル / LM Studio）で処理（AWS uncensored へ保存）"]
@@ -176,7 +182,7 @@ flowchart TD
 2. **エージェント API 用認証（ロール権限・アプリ権限強制）**
    - **API Gateway Lambda Authorizer**: `/agent/*` エンドポイントに対し、`Authorization: Bearer <token>` を検証する。
    - **ロール可視性制御（`allowed_roles`）**: トークンごとに `allowed_roles`（読込・書込可能なロールスコープ）を紐づけ、**Memory と Artifact の双方で許可外のロール限定アイテム（例：`coding` トークンからの `secretary` / `uncensored` アイテム取得・書込）を API 層で物理的に遮断** する。
-   - **アプリ別アクセス制御（`allowed_apps` / `deployable_apps`）**: トークンごとに `allowed_apps`（例：`["ideas"]`、汎用データ API 用）と `deployable_apps`（例：`["*"]` や特定 slug、PWA バンドル API 用・未指定時は `[]`）を設定し、最小権限アクセスを制御する。
+   - **アプリ別アクセス制御（`allowed_apps` / `deployable_apps`）**: トークンごとに `allowed_apps`（例：`["my-tool"]`、汎用データ API 用）と `deployable_apps`（例：`["*"]` や特定 slug、PWA バンドル API 用・未指定時は `[]`）を設定し、最小権限アクセスを制御する。
    - トークンのハッシュ値およびスコープ定義は **AWS Systems Manager Parameter Store（SecureString）** に保持し、平文トークンをコードや Git に残さない。
    - ※**Meta Muse の外部 HTTP 連携仕様は未確認**（カスタムヘッダーの Bearer トークン対応か OAuth2 対応かは実機設定時に確認）。API Gateway HTTP API であれば Cognito JWT と Lambda Authorizer の双方を並存できる。
 
@@ -225,12 +231,11 @@ https://<cloudfront-domain>/
     │   ├── manifest.webmanifest  (id / start_url / scope = "/apps/hub/")
     │   ├── sw.js               (scope = "/apps/hub/")
     │   └── icons/
-    ├── ideas/                  # アイデアメモ用 Artifact PWA（外出先メモ・ローカル改修依頼メモ）
-    │   ├── index.html
-    │   ├── app.js
-    │   ├── manifest.webmanifest  (id / start_url / scope = "/apps/ideas/")
-    │   └── sw.js               (scope = "/apps/ideas/")
-    └── <app-slug>/             # その他の個別 Artifact PWA（アプリ単位で独立インストール）
+    └── <app-slug>/             # その他の個別 Artifact PWA
+        ├── index.html
+        ├── app.js
+        ├── manifest.webmanifest  (id / start_url / scope = "/apps/<app-slug>/")
+        └── sw.js               (scope = "/apps/<app-slug>/")（アプリ単位で独立インストール）
         ├── index.html
         ├── app.js
         ├── manifest.webmanifest  (id / start_url / scope = "/apps/<app-slug>/")
@@ -242,18 +247,18 @@ https://<cloudfront-domain>/
 - **CloudFront Function によるサブディレクトリ `index.html` 補完**: S3 OAC（REST エンドポイント）構成では `/apps/<slug>/` へのアクセス時に S3 が自動で `index.html` を補完しないため、**CloudFront Function（Viewer Request）で `/apps/<slug>`・`/apps/<slug>/`・`/auth/callback` 等を `.../index.html` へリライト** して配信する。
 - **独立マニフェスト＆ Service Worker**: 各 `/apps/<app-slug>/manifest.webmanifest` で `id`・`start_url`・`scope` を自身のパスに限定し、`sw.js` も各サブパス配下で独立登録することで、Android / PC（Chrome 等）上でそれぞれ別のアプリとしてホーム画面・デスクトップへインストールできます（※**iOS 端末はサポート対象外**）。
 - **Artifact PWA のソース分離と API 経由デプロイ運用**: Public リポジトリ（`agent-hub`）には基盤コードと標準 PWA（`/apps/hub/` 等）のみを置き、`public` だが `agent-hub` に置かない個人ツールや `private_cloud` の非公開 PWA は **個人用 Private リポジトリ** または **Git なし（S3 正本）** で管理します。CDK の `BucketDeployment` は `prune: false` とし、各エージェント環境からは AWS ログイン不要の **PWA バンドル API（`PUT/POST/GET/DELETE /agent/apps/{slug}/bundle`、JSON / ZIP 両対応、`deployable_apps` 制御・予約 slug `hub` 保護）** または `infra/scripts/deploy_pwa_api.py` で個別デプロイします（コーディングを Antigravity へ委譲し、デプロイを依頼元エージェント環境で実行する運用にも対応。必要に応じて推測困難な `app_slug` を採用し、HTML/JS 内に機密文言を書かない）。
-- **汎用 DynamoDB データ API（ブラウザ・エージェント共通バックエンド）**: 個別 Artifact PWA（`/apps/ideas/` 等）が専用 Lambda を毎回書かなくても DB 連携できるよう、共通 DynamoDB 処理（`PK = APP#<slug>, SK = DATA#<key>`）へアクセスする 2 系統のエンドポイントを提供します。
+- **汎用 DynamoDB データ API（ブラウザ・エージェント共通バックエンド）**: 個別 Artifact PWA（`/apps/<app-slug>/`）が専用 Lambda を毎回書かなくても DB 連携できるよう、共通 DynamoDB 処理（`PK = APP#<slug>, SK = DATA#<key>`）へアクセスする 2 系統のエンドポイントを提供します。
   - ブラウザ向け（Cognito JWT 保護）: `/web/apps/{slug}/records`・`/web/apps/{slug}/records/{key}`
   - エージェント向け（Bearer トークン + `allowed_apps` 検証）: `/agent/apps/{slug}/records`・`/agent/apps/{slug}/records/{key}`
 - **管理画面 Artifact（`/apps/hub/`）の 2タブ構成**:
-  1. **Artifacts タブ**: 登録済み Artifact 一覧、各独立 PWA（`/apps/ideas/` 等 `/apps/<app-slug>/`）へのランチャーリンク、Markdown Artifact 閲覧
+  1. **Artifacts タブ**: 登録済み Artifact 一覧、各独立 PWA（`/apps/<app-slug>/`）へのランチャーリンク、Markdown Artifact 閲覧
   2. **Memory タブ**: ロール別フィルタ（`shared` / `secretary` / `coding` / `uncensored`）、作成・編集、**直近更新（TTL 90日以内）の履歴閲覧と 1 クリック非破壊ロールバック**
 
 #### PWA セキュリティ・キャッシュ要件
 全独立 PWA が同一 CloudFront オリジンを共有するため、1 つの PWA の脆弱性が他 PWA（管理画面含む）へ波及しないよう以下を必須とします。
 - **厳格な CSP（CloudFront Response Headers Policy）**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://<api-domain> https://<cognito-domain>; object-src 'none'; frame-ancestors 'none'` を強制し、**インライン `<script>` および未許可外部スクリプトを禁止** する（`app.js` 分離構成を徹底）。
 - **XSS 対策**: Markdown → HTML 変換（`marked` 等）の描画時は、必ず **`DOMPurify` によるサニタイズ** を通してから DOM へ挿入する。
-- **Cognito トークンの保持方針**: 上記の厳格な CSP + `DOMPurify` を前提として **`localStorage` に保持** し、`/apps/hub/` や `/apps/ideas/` など同一オリジン上の独立 PWA 間でログイン状態を共有する（再起動ごとの再 MFA ログインを回避）。
+- **Cognito トークンの保持方針**: 上記の厳格な CSP + `DOMPurify` を前提として **`localStorage` に保持** し、`/apps/hub/` や各 `/apps/<app-slug>/` など同一オリジン上の独立 PWA 間でログイン状態を共有する（再起動ごとの再 MFA ログインを回避）。
 - **キャッシュ制御と Service Worker 更新戦略**:
   - `index.html` / `sw.js` / `manifest.webmanifest` は CloudFront（および S3 メタデータ）で `Cache-Control: no-cache`（または極短 TTL）に設定し、デプロイ直後に古いシェルが残るのを防ぐ。
   - Service Worker はアプリシェル（HTML/JS/CSS/アイコン）のみを対象に **Network-First（オフライン時のみキャッシュフォールバック）** とし、**認証済み API レスポンスは絶対にキャッシュしない**。
@@ -269,16 +274,14 @@ https://<cloudfront-domain>/
    - **通常モード（LM Studio バックエンド）**: **まずは LM Studio API への直叩きは行わない。** 具体的な CLI コマンドおよび Linux 等からの到達経路（自宅 VPN 経由の SSH 実行等）は **実機未確認** のため、確認後に呼び出し元の環境変数（`OPENCLAW_LOCAL_CLI` 等）へ設定する。実 IP や接続認証情報は GitHub や AWS に置かない。
    - **パワーアップモード（Featherless AI バックエンド・`https://api.featherless.ai/v1`）**: 同じ Identity / Soul のまま、ローカル GPU で動かない大規模モデル・長文処理を行うクラウドモード。Antigravity からは直接呼び出さず、OpenClaw（ローカル）側でのみ使用する（Identity / Soul を維持したまま CLI・設定で切り替える具体仕様は **実機未確認**）。
      - **必須ガードレール**: ① **クレデンシャル・AWS トークン・自宅 VPN/LAN 詳細の送信厳禁**（クレデンシャルを含まない `private_cloud` の極秘・無検閲相談は送信可）、② **クレデンシャルを扱ったセッションからの途中切替禁止**（含まない通常会話は途中切替可）、③ **Identity / Soul へのクレデンシャル直書き禁止**（個人の好み・設定等は記載可）。
-2. **Antigravity（ステートレス同期 CLI — パターン①）**
-   - 新規 Artifact PWA の生成や単発スクリプト・技術調査など自己完結タスクを CLI 経由で同期実行する（具体的な非対話コマンド・外部端末からの到達経路は実機未確認）。
+2. **Antigravity（ステートレス同期 CLI / 常駐 VM 内実行）**
+   - 常駐エージェント（Meta Muse / OpenClaw）の自 VM 内で新規 Artifact PWA の生成や単発スクリプト・コード修正・技術調査を CLI 経由で同期実行する（具体的な非対話コマンドは実機未確認）。VM 内のクレデンシャル参照は可。
 3. **AWS 個人専用クラウド API（共通 Memory / Artifact / アプリデータ読み書き）**
    - 各エージェントが API Gateway 経由で `agent-hub-items` を読み書きする。API 仕様例は [.agents/skills/multi-agent-hub/references/api-patterns.md](../.agents/skills/multi-agent-hub/references/api-patterns.md) を参照。
 
 ### 5.2 非同期受け渡し（同期できない境界のみ）
 - **Meta Muse 宛て（Muse メール経由）**:
   - 外部から Meta Muse を直接起動する API がないため、他エージェントや人間からの非同期依頼は **Muse メール経由** で送る（※外部メール経路を通るため、認証情報・クレデンシャルは送信禁止）。
-- **Antigravity パターン②宛て（アイデアメモ用 Artifact PWA `/apps/ideas/` 経由）**:
-  - ローカル端末で開いているプロジェクトの改修など、外部から同期実行できないタスクは **アイデアメモ用 Artifact PWA（`/apps/ideas/`）** に記録する（`allowed_apps: ["ideas"]` を持つエージェントから `/agent/apps/ideas/records` 経由で直接記録・参照・完了更新が可能）。ローカル端末で対象プロジェクトを開いた際に、Antigravity が未消化メモを確認して処理する。
 
 ### 5.3 OpenClaw（ローカル）の外部ツール連携時の隔離ポイント
 - ローカルの参照許可パスは必要最小限の範囲に限定する。
@@ -292,7 +295,7 @@ https://<cloudfront-domain>/
 
 | 軸 | 主な役割 | 更新パターン | 特徴・設計上の取り決め |
 | :--- | :--- | :--- | :--- |
-| **Artifacts** | 調査結果・設計書・**軽量独立 PWA アプリ** 等の永続成果物 | 作成（`POST`）・更新（`PUT`） | **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離・`/apps/hub/` 2タブ管理画面、`/apps/ideas/` アイデアメモ含む）＋ 必要に応じて Markdown ドキュメント。`role_scopes`（必須）で可視性を制御し、非公開 PWA ソースはロール別 Private リポジトリから個別デプロイ |
+| **Artifacts** | 調査結果・設計書・**軽量独立 PWA アプリ** 等の永続成果物 | 作成（`POST`）・更新（`PUT`） | **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離・`/apps/hub/` 2タブ管理画面含む）＋ 必要に応じて Markdown ドキュメント。`role_scopes`（必須）で可視性を制御し、非公開 PWA ソースはロール別 Private リポジトリから個別デプロイ |
 | **Memory** | エージェントが前提として読む「今の状態・好み・進行中方針」 | **上書き更新**（トピック別短文を維持） | `role_scopes` で可視性分離。**承認なし自動保存 ＋ 履歴（6桁ゼロ埋め・TTL 約 3 ヶ月）・`POST`/`PUT` 分離・楽観ロック・非破壊ロールバック** で保護。個別プロジェクト記憶は Antigravity ネイティブに委譲 |
 
 #### Memory ロール可視性（`role_scopes`）× 機密レベル（`sensitivity`）マトリクス
@@ -329,7 +332,7 @@ https://<cloudfront-domain>/
 | `tier` | memory 任意 | `core`（常時読込） / `on_demand`（必要時のみ読込） |
 | `version` | memory 推奨 | 整数（`1, 2, 3...` 楽観ロック・履歴管理用） |
 | `artifact_kind` | artifact 推奨 | `pwa`（軽量独立 PWA） / `doc`（Markdown 成果物） |
-| `app_slug` | pwa 時必須 | `/apps/<app_slug>/` に対応するスラッグ（例：`hub`, `ideas`） |
+| `app_slug` | pwa 時必須 | `/apps/<app_slug>/` に対応するスラッグ（例：`hub`, `my-tool`） |
 | `related_ids` | 任意 | 関連 Artifact / Memory ID の配列 |
 | `tags` | 任意 | 配列（例：`[architecture, aws]`） |
 | `created_at` | 必須 | ISO 8601 形式（例：`2026-12-09T17:50:00+09:00`） |

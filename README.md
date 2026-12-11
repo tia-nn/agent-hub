@@ -14,12 +14,13 @@
 
 ## 設計ハイライト（詳細は正本ドキュメントを参照）
 
-- **3エージェント・3ロールとバックエンド境界**:
-  - `secretary`（Meta Muse / OpenClaw ローカル）、`coding`（Antigravity）、`uncensored`（OpenClaw ローカル）
+- **エージェント区分（常駐 / ステートレス）と 3ロール**:
+  - **常駐エージェント**: Meta Muse（`secretary`・スマホ窓口 / クラウド常駐 VM）、OpenClaw ローカル（`secretary` / `uncensored`・ローカル常駐 VM）
+  - **ステートレスエージェント**: Antigravity（`coding`・常駐エージェントの VM 内で同期 CLI 実行。※ローカルの Antigravity IDE からも秘書エージェントへ依頼可能）
   - 秘書・無検閲ロールのペルソナ／システムプロンプトは **各エージェント側（Meta Muse / OpenClaw ローカル）の Identity / Soul** に委譲します。
   - **OpenClaw（ローカル）** は同じ Identity / Soul のまま、外部クラウドへ一切出さない通常モード（**LM Studio**）と大規模推論向けのパワーアップモード（**Featherless AI** バックエンド、クレデンシャル送信禁止・極秘相談等の `private_cloud` は送信可）を使い分けます（Antigravity から Featherless AI を直接呼び出しません）。
 - **2軸（Artifacts / Memory）**:
-  - **Artifacts**: **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離構成・厳格 CSP 対応、Android/PC 向け・**iOS 対象外**）。管理画面 `/apps/hub/`（2タブ構成）やアイデアメモ `/apps/ideas/` も独立 PWA として配信し、`role_scopes` で可視性を制御します。
+  - **Artifacts**: **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離構成・厳格 CSP 対応、Android/PC 向け・**iOS 対象外**）。管理画面 `/apps/hub/`（2タブ構成）をはじめとする独立 PWA を配信し、`role_scopes` で可視性を制御します。
   - **Memory**: `role_scopes` で可視性を分離し、`POST`/`PUT` 分離・`expected_version` 楽観ロック・履歴退避（`VER#000001`、**TTL 約 3 ヶ月**）・非破壊ロールバックで保護します（個別プロジェクト記憶は Antigravity ネイティブ機能へ委譲）。
   - **アプリ汎用データ API**: ブラウザ向け `/web/apps/{slug}/records` に加え、エージェント向け `/agent/apps/{slug}/records`（`allowed_apps` 制御）を提供します。
 

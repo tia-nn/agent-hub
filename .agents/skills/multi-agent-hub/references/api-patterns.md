@@ -129,7 +129,7 @@ jq -n \
 ```
 
 ### 2.3 個別 Artifact PWA 用 汎用データ API（エージェント向け / ブラウザ向け）
-個別 Artifact PWA（`/apps/ideas/` など `/apps/<app_slug>/`）が専用 Lambda を都度書かずに DynamoDB（`PK = APP#<slug>, SK = DATA#<key>`）を読み書きするための共通エンドポイントです。
+個別 Artifact PWA（`/apps/<app_slug>/`）が専用 Lambda を都度書かずに DynamoDB（`PK = APP#<slug>, SK = DATA#<key>`）を読み書きするための共通エンドポイントです。
 
 - **ブラウザ向け（Cognito JWT 保護）**:
   - 一覧・取得: `GET ${AGENT_HUB_API_BASE_URL}/web/apps/{slug}/records` / `GET .../records/{key}`
@@ -139,10 +139,10 @@ jq -n \
   - 一覧・取得・保存・削除: `/agent/apps/{slug}/records`・`/agent/apps/{slug}/records/{key}`
 
 ```bash
-# 例: アイデアメモ PWA（/apps/ideas/）への未消化メモ登録（allowed_apps に "ideas" を含むトークン）
+# 例: 個別 PWA（/apps/my-tool/）へのレコード登録（allowed_apps に "my-tool" を含むトークン）
 jq -n \
   --arg title "API エラーハンドリング改善" \
-  --arg note "ローカル作業時に backend/ の 409 Conflict 応答を確認する" \
+  --arg note "backend/ の 409 Conflict 応答を確認する" \
   --arg author "meta-muse" \
   '{
     title: $title,
@@ -150,15 +150,15 @@ jq -n \
     status: "open",
     author_agent: $author
   }' | curl -sS --max-time 15 \
-  -X PUT "${AGENT_HUB_API_BASE_URL}/agent/apps/ideas/records/idea-20261209-001" \
+  -X PUT "${AGENT_HUB_API_BASE_URL}/agent/apps/my-tool/records/item-20261209-001" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
   -d @-
 
-# 例: ローカル端末で Antigravity がアイデアメモ一覧を取得
+# 例: 個別 PWA レコード一覧を取得
 curl -sS --max-time 15 \
   -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
-  "${AGENT_HUB_API_BASE_URL}/agent/apps/ideas/records"
+  "${AGENT_HUB_API_BASE_URL}/agent/apps/my-tool/records"
 ```
 
 ### 2.4 個別 Artifact PWA バンドル API（AWS ログイン不要デプロイ・取得・削除）

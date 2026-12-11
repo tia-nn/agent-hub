@@ -15,7 +15,7 @@
     ↓
 [Phase 3] web/auth/ & web/shared/ (PKCE 共通認証・API クライアント・CSP 対応ライブラリ)
     ↓
-[Phase 4] web/apps/hub/ & web/apps/ideas/ (管理画面 2タブ PWA & アイデアメモ PWA)
+[Phase 4] web/apps/hub/ (管理画面 2タブ PWA)
     ↓
 [Phase 5] AWS 環境準備 → cdk deploy → Cognito / SSM 初期設定 → E2E 疎通確認
     ↓
@@ -86,23 +86,20 @@ Lambda は **Python 標準ライブラリ ＋ 組み込み `boto3` のみ**（�
 
 ---
 
-## Phase 4：`web/apps/hub/` & `web/apps/ideas/`（独立 PWA 2種）
+## Phase 4：`web/apps/hub/`（管理画面 PWA）
 
 対象クライアントは Android / PC（Chrome 等）とし、iOS 端末はサポート対象外とします。
 
 ### 実装内容
 - **`/apps/hub/`（管理画面 Artifact PWA・2タブ構成）**：
   - `index.html` + `app.js` + `style.css` + `manifest.webmanifest` + `sw.js` + `icons/`
-  - **Artifacts タブ**：登録済み Artifact 一覧、独立 PWA（`/apps/ideas/` 等 `/apps/<app-slug>/`）へのランチャーリンク、Markdown Artifact の `DOMPurify` 経由閲覧。
+  - **Artifacts タブ**：登録済み Artifact 一覧、独立 PWA（`/apps/<app-slug>/`）へのランチャーリンク、Markdown Artifact の `DOMPurify` 経由閲覧。
   - **Memory タブ**：ロール別フィルタ（`shared` / `secretary` / `coding` / `uncensored`）、新規作成・編集、更新履歴（TTL 90 日以内）の閲覧と 1 クリック非破壊ロールバック。
-- **`/apps/ideas/`（アイデアメモ用 Artifact PWA）**：
-  - `index.html` + `app.js` + `style.css` + `manifest.webmanifest` + `sw.js` + `icons/`
-  - `/web/apps/ideas/records` を使ったメモ登録・一覧・ステータス更新（`open` / `done`）・削除。
 - **Service Worker（各 `sw.js`）**：アプリシェル（HTML/JS/CSS/アイコン）のみ Network-First とし、**認証済み API レスポンスは一切キャッシュしない**。
 
 ### 完了条件（検証ゲート）
 - [ ] 各 PWA が `index.html` + `app.js` 分離構成であり、インライン `<script>` を含まないこと。
-- [ ] 各 `manifest.webmanifest` の `id`・`start_url`・`scope` が自身のサブパス（`/apps/hub/`・`/apps/ideas/`）に閉じていること。
+- [ ] `manifest.webmanifest` の `id`・`start_url`・`scope` が自身のサブパス（`/apps/hub/`）に閉じていること。
 
 ---
 
@@ -113,11 +110,11 @@ Lambda は **Python 標準ライブラリ ＋ 組み込み `boto3` のみ**（�
 2. `npx cdk deploy` を実行し、出力から CloudFront URL・API Gateway URL・Cognito User Pool ID を確認。
 3. 管理者コマンドで自分専用 Cognito ユーザー（1 アカウントのみ）を作成し、初回パスワード・TOTP MFA を設定。
 4. SSM Parameter Store（Standard `SecureString`）へ `coding` 等ロール別のエージェントトークンハッシュを登録し、各エージェント環境（または CLI 実行環境）に `AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` を設定。
-5. 初期 Artifact として `/apps/hub/` と `/apps/ideas/` のメタデータを登録。
+5. 初期 Artifact として `/apps/hub/` のメタデータを登録。
 
 ### 完了条件（検証ゲート）
 - [ ] PC / Android Chrome で PKCE + TOTP ログイン、独立 PWA インストール、CSP エラー 0 件を確認すること。
-- [ ] 管理画面 `/apps/hub/` で Memory 更新 → 履歴確認 → 非破壊ロールバック、`/apps/ideas/` でメモ CRUD が動作すること。
+- [ ] 管理画面 `/apps/hub/` で Memory 更新 → 履歴確認 → 非破壊ロールバックが動作すること。
 - [ ] `curl` + `jq` で [API・CLI 呼び出しリファレンス](../.agents/skills/multi-agent-hub/references/api-patterns.md) の呼び出しが通り、ロール越境（`403`）・楽観ロック競合（`409`）・不正 `sensitivity`（`400`）が正しく拒否されること。
 
 ---

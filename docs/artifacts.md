@@ -19,7 +19,7 @@ Artifact は、エージェントや人間が作成する **調査結果・設�
 
 ## 2. 「1 Artifact = 1 独立 PWA」の配信アーキテクチャ
 
-本基盤では、`agent-hub` の管理画面自体（`/apps/hub/`）やアイデアメモ（`/apps/ideas/`）も含め、すべての Web ツールを **同一 CloudFront + S3（OAC）配下の独立 PWA** として配信します。
+本基盤では、`agent-hub` の管理画面自体（`/apps/hub/`）も含め、すべての Web ツールを **同一 CloudFront + S3（OAC）配下の独立 PWA** として配信します。
 
 ```text
 https://<cloudfront-domain>/
@@ -37,7 +37,6 @@ https://<cloudfront-domain>/
     │   ├── manifest.webmanifest  (id / start_url / scope = "/apps/hub/")
     │   ├── sw.js               (scope = "/apps/hub/")
     │   └── icons/
-    ├── ideas/                  # アイデアメモ用 Artifact PWA（外出先メモ・ローカル改修依頼）
     └── <app-slug>/             # その他の個別 Artifact PWA
 ```
 
@@ -50,7 +49,6 @@ https://<cloudfront-domain>/
 1. **管理画面 PWA（`/apps/hub/`）**: 2 タブ構成。
    - **Artifacts タブ**: 登録済み Artifact 一覧、各独立 PWA（`/apps/<app-slug>/`）へのランチャーリンク、Markdown Artifact の閲覧（`DOMPurify` サニタイズ）。
    - **Memory タブ**: ロール別フィルタ、作成・編集、履歴閲覧と 1 クリック非破壊ロールバック。
-2. **アイデアメモ PWA（`/apps/ideas/`）**: 外出先の思いつきや、別ローカルプロジェクトの改修依頼（[Antigravity パターン②](./agent-delegation.md#32-antigravity-呼び出しの-2-パターン)）を記録・消化する独立 PWA。汎用データ API `/web/apps/ideas/records` および `/agent/apps/ideas/records` を利用します。
 
 ---
 
@@ -147,7 +145,7 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 | `sensitivity` | 任意（既定 `private_cloud`） | `public` / `private_cloud`（これ以外の値は `400` 拒否） |
 | `role_scopes` | **必須** | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]` の 1 件以上。うっかり全ロール共有を防ぐため省略不可 |
 | `artifact_kind` | 任意（既定 `doc`） | `pwa` / `doc` |
-| `app_slug` | `pwa` 時必須 | 小文字英数字とハイフン 1〜64 文字（例：`hub`, `ideas`） |
+| `app_slug` | `pwa` 時必須 | 小文字英数字とハイフン 1〜64 文字（例：`hub`, `my-tool`） |
 | `related_ids` | 任意 | 関連 Artifact / Memory ID の文字列配列 |
 | `tags` | 任意 | タグ文字列配列（重複自動除去） |
 | `body_md` | 任意 | Markdown 本文（UTF-8 最大 **300KB**） |
