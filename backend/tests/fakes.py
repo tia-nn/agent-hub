@@ -53,6 +53,8 @@ class InMemoryDynamoDBClient:
             placeholder = condition.split("version = ", 1)[1].strip()
             expected_attr = values.get(placeholder)
             return existing.get("version") == expected_attr
+        if condition == "attribute_exists(PK) AND attribute_not_exists(version)":
+            return existing is not None and "version" not in existing
         raise ValueError(f"未対応の ConditionExpression: {condition}")
 
     def get_item(self, TableName: str, Key: dict[str, Any]) -> dict[str, Any]:
@@ -141,6 +143,7 @@ class InMemoryDynamoDBClient:
         IndexName: str | None = None,
         ScanIndexForward: bool = True,
         ExclusiveStartKey: dict[str, Any] | None = None,
+        Limit: int | None = None,
     ) -> dict[str, Any]:
         table = self._table(TableName)
         matched: list[dict[str, Any]] = []
@@ -162,12 +165,24 @@ class InMemoryDynamoDBClient:
                     matched.append(copy.deepcopy(item))
             matched.sort(key=lambda x: x["SK"]["S"], reverse=not ScanIndexForward)
 
-        start = int(ExclusiveStartKey["offset"]) if ExclusiveStartKey else 0
-        end = start + self.page_size
+        # 実 DynamoDB と同様に、ExclusiveStartKey は直前に読んだアイテムのキーとして扱う
+        start = 0
+        if ExclusiveStartKey:
+            start_pk = ExclusiveStartKey["PK"]["S"]
+            start_sk = ExclusiveStartKey["SK"]["S"]
+            for idx, item in enumerate(matched):
+                if item["PK"]["S"] == start_pk and item["SK"]["S"] == start_sk:
+                    start = idx + 1
+                    break
+            else:
+                raise ValueError("ExclusiveStartKey に一致するアイテムがありません")
+        size = self.page_size if Limit is None else min(self.page_size, Limit)
+        end = start + size
         page = matched[start:end]
         result: dict[str, Any] = {"Items": page}
         if end < len(matched):
-            result["LastEvaluatedKey"] = {"offset": end}
+            key_names = ("PK", "SK", "GSI1PK", "GSI1SK") if IndexName == "GSI1" else ("PK", "SK")
+            result["LastEvaluatedKey"] = {k: copy.deepcopy(page[-1][k]) for k in key_names}
         return result
 
 

@@ -201,7 +201,8 @@ DynamoDB は **1 アイテム最大 400KB**（日本語 Markdown でおおよそ
   - **Memory 新規作成**: `POST /agent/memories`（サーバ側で `version = 1` を採番し、`attribute_not_exists(PK)` 条件付きで誤上書きを防止）
   - **Memory 更新**: `PUT /agent/memories/{id}`（リクエストに `expected_version` 必須。`TransactWriteItems` を用いて「`SK = META` の条件付き楽観ロック更新（`version = :expected` → `:expected + 1`、競合時は `409 Conflict`）」と「旧版の `SK = VER#<6桁>`（`ttl = now + 90日`）退避」をアトミック実行）
   - **Memory 非破壊ロールバック**: `POST /web/memories/{id}/rollback`（指定バージョンの内容を取り出し、現在版を `VER#` へ退避したうえで `version + 1` の新版として復元）
-  - **Artifact 新規作成 / 更新**: `POST /agent/artifacts`（新規作成、`attribute_not_exists(PK)`）と `PUT /agent/artifacts/{id}`（更新）に分離。
+  - **Artifact 新規作成 / 更新**: `POST /agent/artifacts`（新規作成、`version = 1`、`attribute_not_exists(PK)`）と `PUT /agent/artifacts/{id}`（`expected_version` 必須の条件付き楽観ロック更新、競合時は `409 Conflict`。履歴退避なし）に分離。
+  - **一覧取得**: `GET /{channel}/memories`・`GET /{channel}/artifacts` は Lambda のレスポンス上限（6MB）を超えないよう本文（`body_md`）を省いたメタデータのみを返し、`limit`（既定 50・最大 100）と不透明な `cursor`（最後に返したアイテムのキー）でページングする。
 - **主要属性（`ITEM#<id>` / `META`）**:
   - `id`（例：`art-20261209-001`, `mem-profile-001`）
   - `type`（`artifact` / `memory`）
@@ -209,7 +210,7 @@ DynamoDB は **1 アイテム最大 400KB**（日本語 Markdown でおおよそ
   - `role_scopes`（**Memory・Artifact とも必須**〔うっかり全ロール共有を防止〕: `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]`）
   - `author_agent`, `tags`（List/Set）, `created_at`, `updated_at`（ISO 8601）
   - **Memory 用属性**: `tier`（`core` / `on_demand`）, `version`（楽観ロック用整数）
-  - **Artifact 用属性**: `artifact_kind`（`pwa` / `doc`）, `app_slug`（`pwa` 時の `/apps/<app_slug>/` 識別子）, `related_ids`（関連 Artifact/Memory ID 配列）
+  - **Artifact 用属性**: `version`（楽観ロック用整数）, `artifact_kind`（`pwa` / `doc`）, `app_slug`（`pwa` 時の `/apps/<app_slug>/` 識別子）, `related_ids`（関連 Artifact/Memory ID 配列）
 - **将来の拡張方針**: 本文が 400KB に近づくケースや画像添付が必要になった場合は、S3 の非公開プレフィックスへ本文/ファイルを退避し、DynamoDB 属性に `s3_key` 参照を追加する。
 
 ### 4.4 「1 Artifact = 1 独立 PWA」配信設計とセキュリティ

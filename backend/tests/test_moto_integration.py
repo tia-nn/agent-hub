@@ -278,6 +278,87 @@ class MotoIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(code_art, 201)
         self.assertEqual(body_art["item"]["role_scopes"], ["coding"])
+        self.assertEqual(body_art["item"]["version"], 1)
+
+        # 楽観ロック: 正しい expected_version で更新でき、古い版からの更新は条件式で 409
+        code_upd, body_upd = self._call_app(
+            ddb,
+            make_agent_event(
+                "PUT",
+                "/agent/artifacts/art-moto-001",
+                {"title": "更新後", "expected_version": 1},
+            ),
+        )
+        self.assertEqual(code_upd, 200)
+        self.assertEqual(body_upd["item"]["version"], 2)
+        code_stale, _ = self._call_app(
+            ddb,
+            make_agent_event(
+                "PUT",
+                "/agent/artifacts/art-moto-001",
+                {"title": "古い版", "expected_version": 1},
+            ),
+        )
+        self.assertEqual(code_stale, 409)
+
+        # version 属性を持たない旧データも version 1 として条件付き更新できる
+        ddb.update_item(
+            TableName=_TABLE_NAME,
+            Key=to_ddb_item({"PK": "ITEM#art-moto-001", "SK": "META"}),
+            UpdateExpression="REMOVE version",
+        )
+        code_legacy, body_legacy = self._call_app(
+            ddb,
+            make_agent_event(
+                "PUT",
+                "/agent/artifacts/art-moto-001",
+                {"title": "旧データ更新", "expected_version": 1},
+            ),
+        )
+        self.assertEqual(code_legacy, 200)
+        self.assertEqual(body_legacy["item"]["version"], 2)
+
+        # 一覧のカーソルページング（実 DynamoDB の Limit / ExclusiveStartKey 挙動で検証）
+        for i in range(1, 5):
+            roles = ["uncensored"] if i == 2 else ["coding"]
+            code_c, _ = self._call_app(
+                ddb,
+                make_web_event(
+                    "POST",
+                    "/web/artifacts",
+                    {
+                        "id": f"art-moto-page-{i}",
+                        "title": f"page {i}",
+                        "author_agent": "user",
+                        "role_scopes": roles,
+                        "body_md": "# 本文",
+                    },
+                ),
+            )
+            self.assertEqual(code_c, 201)
+
+        seen: list[str] = []
+        cursor = None
+        while True:
+            query = {"limit": "2"}
+            if cursor:
+                query["cursor"] = cursor
+            code_l, body_l = self._call_app(
+                ddb,
+                make_agent_event(
+                    "GET", "/agent/artifacts", query=query, allowed_roles=["coding"]
+                ),
+            )
+            self.assertEqual(code_l, 200)
+            self.assertTrue(all("body_md" not in x for x in body_l["items"]))
+            seen.extend(x["id"] for x in body_l["items"])
+            cursor = body_l["next_cursor"]
+            if not cursor:
+                break
+        self.assertEqual(
+            seen,
+            ["art-moto-page-4", "art-moto-page-3", "art-moto-page-1", "art-moto-001"],
+        )
 
         # AppRecords CRUD と allowed_apps 遮断
         code_put, _ = self._call_app(

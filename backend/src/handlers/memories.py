@@ -14,6 +14,7 @@ from common.ddb import (
     to_ddb_value,
 )
 from common.http import error_response, get_query_params, json_response, parse_json_body
+from common.pagination import parse_limit, query_type_index_page, to_list_entry
 from common.validation import (
     ValidationError,
     validate_body_md,
@@ -57,48 +58,38 @@ def list_memories(
     auth: AuthContext,
     event: dict[str, Any],
 ) -> dict[str, Any]:
-    """許可されたロール範囲内の Memory 一覧を新しい順で返す。"""
+    """許可されたロール範囲内の Memory 一覧を新しい順にページングして返す（本文は省略）。"""
     params = get_query_params(event)
     role_filter = params.get("role")
     status_filter = params.get("status")
     tier_filter = params.get("tier")
     tag_filter = params.get("tag")
+    limit = parse_limit(params.get("limit"))
 
-    items: list[dict[str, Any]] = []
-    last_key: dict[str, Any] | None = None
+    def _matches(item: dict[str, Any]) -> bool:
+        scopes = item.get("role_scopes", [])
+        if not auth.can_read_roles(scopes):
+            return False
+        if role_filter and role_filter not in scopes:
+            return False
+        if status_filter and item.get("status") != status_filter:
+            return False
+        if tier_filter and item.get("tier") != tier_filter:
+            return False
+        if tag_filter and tag_filter not in item.get("tags", []):
+            return False
+        return True
 
-    while True:
-        kwargs: dict[str, Any] = {
-            "TableName": table_name,
-            "IndexName": "GSI1",
-            "KeyConditionExpression": "GSI1PK = :pk",
-            "ExpressionAttributeValues": {":pk": to_ddb_value("TYPE#memory")},
-            "ScanIndexForward": False,
-        }
-        if last_key is not None:
-            kwargs["ExclusiveStartKey"] = last_key
-
-        res = ddb_client.query(**kwargs)
-        for raw_ddb in res.get("Items", []):
-            item = from_ddb_item(raw_ddb)
-            scopes = item.get("role_scopes", [])
-            if not auth.can_read_roles(scopes):
-                continue
-            if role_filter and role_filter not in scopes:
-                continue
-            if status_filter and item.get("status") != status_filter:
-                continue
-            if tier_filter and item.get("tier") != tier_filter:
-                continue
-            if tag_filter and tag_filter not in item.get("tags", []):
-                continue
-            items.append(_clean_item(item))
-
-        last_key = res.get("LastEvaluatedKey")
-        if not last_key:
-            break
-
-    return json_response(200, {"items": items})
+    items, next_cursor = query_type_index_page(
+        ddb_client, table_name, "memory", _matches, limit, params.get("cursor")
+    )
+    return json_response(
+        200,
+        {
+            "items": [to_list_entry(item, _INTERNAL_KEYS) for item in items],
+            "next_cursor": next_cursor,
+        },
+    )
 
 
 def get_memory(

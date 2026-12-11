@@ -102,6 +102,8 @@ class MemoryApiTests(unittest.TestCase):
         self.assertEqual(code_list, 200)
         self.assertEqual(len(body_list["items"]), 1)
         self.assertEqual(body_list["items"][0]["version"], 2)
+        self.assertNotIn("body_md", body_list["items"][0])
+        self.assertIsNone(body_list["next_cursor"])
 
         # 3. Web 経由で履歴一覧取得＆非破壊ロールバック（v1 を v3 として復元）
         code_vers, body_vers = self._call(
@@ -223,6 +225,47 @@ class MemoryApiTests(unittest.TestCase):
         )
         self.assertEqual(code_invalid, 400)
         self.assertIn("sensitivity", body_invalid["error"]["message"])
+
+    def test_list_paginates_with_filters(self) -> None:
+        # 新しい順: 005 ... 001。tag=keep のものだけを 2 件ずつ取得する
+        for i in range(1, 6):
+            code, _ = self._call(
+                make_web_event(
+                    "POST",
+                    "/web/memories",
+                    {
+                        "id": f"mem-page-{i:03d}",
+                        "title": f"page {i}",
+                        "author_agent": "user",
+                        "role_scopes": ["coding"],
+                        "tags": ["keep"] if i != 4 else ["skip"],
+                        "body_md": "x" * 1000,
+                    },
+                )
+            )
+            self.assertEqual(code, 201)
+
+        code1, body1 = self._call(
+            make_web_event("GET", "/web/memories", query={"limit": "2", "tag": "keep"})
+        )
+        self.assertEqual(code1, 200)
+        self.assertEqual([x["id"] for x in body1["items"]], ["mem-page-005", "mem-page-003"])
+        self.assertIsNotNone(body1["next_cursor"])
+
+        code2, body2 = self._call(
+            make_web_event(
+                "GET",
+                "/web/memories",
+                query={"limit": "2", "tag": "keep", "cursor": body1["next_cursor"]},
+            )
+        )
+        self.assertEqual(code2, 200)
+        self.assertEqual([x["id"] for x in body2["items"]], ["mem-page-002", "mem-page-001"])
+        self.assertIsNone(body2["next_cursor"])
+
+        # 本文は単体 GET でのみ返る
+        _, body_get = self._call(make_web_event("GET", "/web/memories/mem-page-001"))
+        self.assertEqual(body_get["item"]["body_md"], "x" * 1000)
 
     def test_unauthenticated_requests_rejected_401(self) -> None:
         code, _ = self._call(make_web_event("GET", "/web/memories", sub=None))

@@ -83,12 +83,17 @@ class ArtifactApiTests(unittest.TestCase):
             make_agent_event(
                 "PUT",
                 "/agent/artifacts/art-20261209-001",
-                {"title": "管理画面 PWA（更新）", "body_md": "# Updated"},
+                {
+                    "title": "管理画面 PWA（更新）",
+                    "body_md": "# Updated",
+                    "expected_version": 1,
+                },
             )
         )
         self.assertEqual(code_put, 200)
         self.assertEqual(body_put["item"]["created_at"], created_at)
         self.assertEqual(body_put["item"]["title"], "管理画面 PWA（更新）")
+        self.assertEqual(body_put["item"]["version"], 2)
 
     def test_role_visibility_and_invalid_sensitivity_rejection(self) -> None:
         self._call(
@@ -136,6 +141,169 @@ class ArtifactApiTests(unittest.TestCase):
             )
         )
         self.assertEqual(code_invalid, 400)
+
+    def _create(self, item_id: str, roles: list[str], body_md: str = "# body") -> None:
+        code, _ = self._call(
+            make_web_event(
+                "POST",
+                "/web/artifacts",
+                {
+                    "id": item_id,
+                    "title": item_id,
+                    "author_agent": "user",
+                    "role_scopes": roles,
+                    "body_md": body_md,
+                },
+            )
+        )
+        self.assertEqual(code, 201)
+
+    def test_update_requires_expected_version_and_detects_conflict(self) -> None:
+        self._create("art-lock-001", ["coding"])
+
+        # expected_version 未指定は 400
+        code_missing, _ = self._call(
+            make_agent_event("PUT", "/agent/artifacts/art-lock-001", {"title": "x"})
+        )
+        self.assertEqual(code_missing, 400)
+
+        code_ok, body_ok = self._call(
+            make_agent_event(
+                "PUT",
+                "/agent/artifacts/art-lock-001",
+                {"title": "更新 1", "expected_version": 1},
+            )
+        )
+        self.assertEqual(code_ok, 200)
+        self.assertEqual(body_ok["item"]["version"], 2)
+
+        # 古い version で更新すると 409（current_version 付き）で、内容は上書きされない
+        code_conflict, body_conflict = self._call(
+            make_agent_event(
+                "PUT",
+                "/agent/artifacts/art-lock-001",
+                {"title": "古い版からの上書き", "expected_version": 1},
+            )
+        )
+        self.assertEqual(code_conflict, 409)
+        self.assertEqual(body_conflict["error"]["details"]["current_version"], 2)
+        _, body_get = self._call(make_agent_event("GET", "/agent/artifacts/art-lock-001"))
+        self.assertEqual(body_get["item"]["title"], "更新 1")
+
+    def test_concurrent_role_change_between_read_and_write_is_rejected(self) -> None:
+        self._create("art-race-001", ["coding"])
+        original_put = self.ddb.put_item
+
+        def put_with_interleaved_update(**kwargs):
+            # coding エージェントが読み取った直後に、Web から uncensored 専用へ変更されたとみなす
+            self.ddb.put_item = original_put
+            res = app.lambda_handler(
+                make_web_event(
+                    "PUT",
+                    "/web/artifacts/art-race-001",
+                    {"role_scopes": ["uncensored"], "expected_version": 1},
+                ),
+                None,
+                ddb_client=self.ddb,
+                table_name=self.table,
+                now_fn=self._tick,
+            )
+            self.assertEqual(res["statusCode"], 200)
+            return original_put(**kwargs)
+
+        self.ddb.put_item = put_with_interleaved_update
+        code, _ = self._call(
+            make_agent_event(
+                "PUT",
+                "/agent/artifacts/art-race-001",
+                {"body_md": "coding からの上書き", "expected_version": 1},
+                allowed_roles=["shared", "coding"],
+            )
+        )
+        self.assertEqual(code, 409)
+        _, body_get = self._call(make_web_event("GET", "/web/artifacts/art-race-001"))
+        self.assertEqual(body_get["item"]["role_scopes"], ["uncensored"])
+        self.assertEqual(body_get["item"]["body_md"], "# body")
+
+    def test_legacy_artifact_without_version_is_treated_as_version_1(self) -> None:
+        self._create("art-legacy-001", ["coding"])
+        key = ("ITEM#art-legacy-001", "META")
+        del self.ddb.tables[self.table][key]["version"]
+
+        code_conflict, _ = self._call(
+            make_agent_event(
+                "PUT",
+                "/agent/artifacts/art-legacy-001",
+                {"title": "x", "expected_version": 2},
+            )
+        )
+        self.assertEqual(code_conflict, 409)
+
+        code, body = self._call(
+            make_agent_event(
+                "PUT",
+                "/agent/artifacts/art-legacy-001",
+                {"title": "移行後", "expected_version": 1},
+            )
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(body["item"]["version"], 2)
+
+    def test_list_omits_body_and_paginates_with_cursor(self) -> None:
+        # 新しい順: 006, 005, ... 001。uncensored のものは coding トークンから見えない
+        for i in range(1, 7):
+            roles = ["uncensored"] if i in (2, 5) else ["coding"]
+            self._create(f"art-page-{i:03d}", roles)
+
+        seen: list[str] = []
+        cursor = None
+        pages = 0
+        while True:
+            query = {"limit": "2"}
+            if cursor:
+                query["cursor"] = cursor
+            code, body = self._call(
+                make_agent_event(
+                    "GET", "/agent/artifacts", query=query, allowed_roles=["coding"]
+                )
+            )
+            self.assertEqual(code, 200)
+            pages += 1
+            for item in body["items"]:
+                self.assertNotIn("body_md", item)
+                self.assertIn("version", item)
+            seen.extend(item["id"] for item in body["items"])
+            cursor = body["next_cursor"]
+            if not cursor:
+                break
+
+        self.assertEqual(
+            seen, ["art-page-006", "art-page-004", "art-page-003", "art-page-001"]
+        )
+        self.assertEqual(pages, 2)
+
+    def test_list_rejects_invalid_limit_and_cursor(self) -> None:
+        for query in ({"limit": "0"}, {"limit": "101"}, {"limit": "abc"}, {"cursor": "!!"}):
+            code, _ = self._call(make_web_event("GET", "/web/artifacts", query=query))
+            self.assertEqual(code, 400, query)
+
+        # 他種別（memory）のパーティションを指すカーソルは受け付けない
+        import base64
+
+        forged = base64.urlsafe_b64encode(
+            json.dumps(
+                {
+                    "PK": "ITEM#x",
+                    "SK": "META",
+                    "GSI1PK": "TYPE#memory",
+                    "GSI1SK": "2026#x",
+                }
+            ).encode()
+        ).decode().rstrip("=")
+        code, _ = self._call(
+            make_web_event("GET", "/web/artifacts", query={"cursor": forged})
+        )
+        self.assertEqual(code, 400)
 
 
 if __name__ == "__main__":

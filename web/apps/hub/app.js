@@ -17,7 +17,16 @@
     memoryStatusFilter: "",
     memorySearch: "",
     editorContext: null,
+    // 一覧 API は本文（body_md）を返さないため、詳細表示・編集用の単体取得結果を ID ごとに保持する
+    details: { artifact: {}, memory: {} },
+    // 単体取得に失敗した ID ごとのエラーメッセージ（「読み込み中」のまま止めず、再試行を出すため）
+    detailErrors: { artifact: {}, memory: {} },
   };
+
+  const LIST_PAGE_LIMIT = 100;
+  const inflightDetails = new Set();
+  // 再読込のたびに増やし、再読込前に始まった詳細取得の結果を捨てる
+  let detailsGeneration = 0;
 
   let toastTimer = null;
 
@@ -102,14 +111,108 @@
     return false;
   }
 
+  async function fetchAllPages(path) {
+    const items = [];
+    let cursor = null;
+    do {
+      const params = new URLSearchParams({ limit: String(LIST_PAGE_LIMIT) });
+      if (cursor) {
+        params.set("cursor", cursor);
+      }
+      const res = await window.AgentHubAuth.apiFetch(path + "?" + params.toString());
+      items.push(...((res && res.items) || []));
+      cursor = (res && res.next_cursor) || null;
+    } while (cursor);
+    return items;
+  }
+
+  function detailPath(kind, id) {
+    return (kind === "artifact" ? "/web/artifacts/" : "/web/memories/") + encodeURIComponent(id);
+  }
+
+  function rerenderDetailIfSelected(kind, id) {
+    // 取得中に別のアイテムへ切り替えられていたら再描画しない
+    if (kind === "artifact" && state.selectedArtifactId === id) {
+      renderArtifactDetail();
+    } else if (kind === "memory" && state.selectedMemoryId === id) {
+      renderMemoryDetail();
+    }
+  }
+
+  async function loadDetail(kind, id) {
+    const inflightKey = kind + ":" + id;
+    if (
+      state.details[kind][id] ||
+      state.detailErrors[kind][id] ||
+      inflightDetails.has(inflightKey)
+    ) {
+      return;
+    }
+    const generation = detailsGeneration;
+    inflightDetails.add(inflightKey);
+    try {
+      const res = await window.AgentHubAuth.apiFetch(detailPath(kind, id));
+      if (generation !== detailsGeneration) {
+        return;
+      }
+      state.details[kind][id] = res.item;
+    } catch (err) {
+      if (await handleAuthError(err)) {
+        return;
+      }
+      if (generation !== detailsGeneration) {
+        return;
+      }
+      state.detailErrors[kind][id] = err.message || "本文の読み込みに失敗しました";
+    } finally {
+      inflightDetails.delete(inflightKey);
+    }
+    rerenderDetailIfSelected(kind, id);
+  }
+
+  function appendBodyOrLoading(pane, kind, id) {
+    const detail = state.details[kind][id];
+    const mdDiv = document.createElement("div");
+    mdDiv.className = "markdown-body";
+    const errorMessage = state.detailErrors[kind][id];
+    if (detail) {
+      mdDiv.innerHTML = renderMarkdownSafely(detail.body_md || "");
+    } else if (errorMessage) {
+      const p = document.createElement("p");
+      p.className = "error-text";
+      p.textContent = "本文を読み込めませんでした: " + errorMessage;
+      mdDiv.appendChild(p);
+      const retryBtn = document.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.className = "btn";
+      retryBtn.textContent = "再試行";
+      retryBtn.addEventListener("click", () => {
+        delete state.detailErrors[kind][id];
+        rerenderDetailIfSelected(kind, id);
+      });
+      mdDiv.appendChild(retryBtn);
+    } else {
+      const p = document.createElement("p");
+      p.className = "empty-hint";
+      p.textContent = "本文を読み込み中...";
+      mdDiv.appendChild(p);
+      loadDetail(kind, id);
+    }
+    pane.appendChild(mdDiv);
+  }
+
   async function loadAllData() {
     try {
-      const [artRes, memRes] = await Promise.all([
-        window.AgentHubAuth.apiFetch("/web/artifacts"),
-        window.AgentHubAuth.apiFetch("/web/memories"),
+      const [artifacts, memories] = await Promise.all([
+        fetchAllPages("/web/artifacts"),
+        fetchAllPages("/web/memories"),
       ]);
-      state.artifacts = (artRes && artRes.items) || [];
-      state.memories = (memRes && memRes.items) || [];
+      state.artifacts = artifacts;
+      state.memories = memories;
+      state.details = { artifact: {}, memory: {} };
+      state.detailErrors = { artifact: {}, memory: {} };
+      detailsGeneration += 1;
+      inflightDetails.clear();
       renderArtifactList();
       renderArtifactDetail();
       renderMemoryList();
@@ -247,21 +350,21 @@
       actions.appendChild(launch);
     }
 
+    const detail = state.details.artifact[item.id];
     const editBtn = document.createElement("button");
     editBtn.type = "button";
     editBtn.className = "btn";
     editBtn.textContent = "編集";
-    editBtn.addEventListener("click", () => openArtifactEditor(item));
+    // 本文と最新 version は単体取得結果にしかないため、読み込み完了まで編集させない
+    editBtn.disabled = !detail;
+    editBtn.addEventListener("click", () => openArtifactEditor(detail));
     actions.appendChild(editBtn);
 
     header.appendChild(info);
     header.appendChild(actions);
     pane.appendChild(header);
 
-    const mdDiv = document.createElement("div");
-    mdDiv.className = "markdown-body";
-    mdDiv.innerHTML = renderMarkdownSafely(item.body_md || "");
-    pane.appendChild(mdDiv);
+    appendBodyOrLoading(pane, "artifact", item.id);
   }
 
   /* ---------------- Memory タブ ---------------- */
@@ -383,21 +486,20 @@
     historyBtn.addEventListener("click", () => openMemoryVersions(item));
     actions.appendChild(historyBtn);
 
+    const detail = state.details.memory[item.id];
     const editBtn = document.createElement("button");
     editBtn.type = "button";
     editBtn.className = "btn btn-primary";
     editBtn.textContent = "編集";
-    editBtn.addEventListener("click", () => openMemoryEditor(item));
+    editBtn.disabled = !detail;
+    editBtn.addEventListener("click", () => openMemoryEditor(detail));
     actions.appendChild(editBtn);
 
     header.appendChild(info);
     header.appendChild(actions);
     pane.appendChild(header);
 
-    const mdDiv = document.createElement("div");
-    mdDiv.className = "markdown-body";
-    mdDiv.innerHTML = renderMarkdownSafely(item.body_md || "");
-    pane.appendChild(mdDiv);
+    appendBodyOrLoading(pane, "memory", item.id);
   }
 
   /* ---------------- エディタモーダル ---------------- */
@@ -646,6 +748,8 @@
           payload.app_slug = slug;
         }
         if (ctx.isEdit) {
+          // version 導入前の Artifact は version を持たないため、API と同じく 1 とみなす
+          payload.expected_version = ctx.existing.version || 1;
           const res = await window.AgentHubAuth.apiFetch(
             "/web/artifacts/" + encodeURIComponent(ctx.existing.id),
             { method: "PUT", body: payload }

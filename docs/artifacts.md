@@ -149,15 +149,16 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 | `related_ids` | 任意 | 関連 Artifact / Memory ID の文字列配列 |
 | `tags` | 任意 | タグ文字列配列（重複自動除去） |
 | `body_md` | 任意 | Markdown 本文（UTF-8 最大 **300KB**） |
+| `version` | 自動付与 | 楽観ロック用整数（作成時 1、更新ごとに +1。導入前に作成された Artifact は属性なしで、1 とみなす） |
 | `created_at` / `updated_at` | 自動付与 | ISO 8601 形式 |
 
 ### 6.3 Artifact CRUD API（実装：[backend/src/handlers/artifacts.py](../backend/src/handlers/artifacts.py)）
 ブラウザ向け（`/web/...`）とエージェント向け（`/agent/...`）で同じ構造を持ちます。
 
-- `GET /{channel}/artifacts` — 許可ロール内の Artifact 一覧を新しい順で返却（クエリフィルタ：`role`, `status`, `artifact_kind`）
+- `GET /{channel}/artifacts` — 許可ロール内の Artifact 一覧を新しい順で返却（クエリフィルタ：`role`, `status`, `artifact_kind`）。一覧は本文（`body_md`）を含まないメタデータのみを返し、`limit`（既定 50・最大 100）と `cursor`（前ページの `next_cursor`）でページングする。`next_cursor` が `null` なら最終ページ。本文は単体取得で取得する
 - `GET /{channel}/artifacts/{id}` — 単一取得（権限外ロールは `403`）
 - `POST /{channel}/artifacts` — 新規作成（`attribute_not_exists(PK)` により重複 ID は `409 Conflict`、`role_scopes` 必須）
-- `PUT /{channel}/artifacts/{id}` — 更新（`created_at` を保持。更新前・更新後双方の `role_scopes` に対する書込権限を検証）
+- `PUT /{channel}/artifacts/{id}` — 楽観ロック更新（`expected_version` 必須、不一致・同時更新は `409 Conflict`〔`current_version` 付き〕。`created_at` を保持し、更新前・更新後双方の `role_scopes` に対する書込権限を検証。読み取りから書き込みまでの間に他の更新が入った場合も条件付き書き込みで `409` にする。Memory と異なり旧版の履歴退避はしない）
 
 **ロール権限の判定ルール**（[backend/src/common/auth_context.py](../backend/src/common/auth_context.py)）：
 - **読込（`can_read_roles`）**: アイテムの `role_scopes` とトークンの `allowed_roles` に 1 つ以上重なりがあれば許可。

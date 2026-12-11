@@ -28,9 +28,21 @@
 ### 2.1 Memory の一覧取得・新規作成（`POST`）・更新（`PUT`）・ロールバック
 ```bash
 # 自ロールで参照許可された Memory 一覧の取得（例：coding トークンなら shared + coding のみ返却）
+# 一覧は本文（body_md）を含まないメタデータのみ。limit（既定 50・最大 100）と cursor でページングする
 curl -sS --max-time 15 \
   -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  "${AGENT_HUB_API_BASE_URL}/agent/memories?limit=50"
+
+# 続きのページは、前のレスポンスの next_cursor をそのまま cursor に渡す（next_cursor が null なら最終ページ）
+curl -sS --max-time 15 -G \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  --data-urlencode "cursor=${NEXT_CURSOR}" \
   "${AGENT_HUB_API_BASE_URL}/agent/memories"
+
+# 本文は単体取得で取得する
+curl -sS --max-time 15 \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  "${AGENT_HUB_API_BASE_URL}/agent/memories/mem-coding-style-001"
 
 # Memory の新規作成（サーバ側で version = 1 採番・既存 ID への誤上書きを防止）
 jq -n \
@@ -107,12 +119,14 @@ jq -n \
   -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
   -d @-
 
-# Artifact の更新（PUT /agent/artifacts/{id}）
+# Artifact の更新（PUT /agent/artifacts/{id}、expected_version 必須：取得時の version を指定し、不一致は 409）
 jq -n \
+  --argjson expected_version 1 \
   --arg title "agent-hub 管理画面 PWA" \
   --arg author "antigravity" \
   --arg body $'# agent-hub 管理画面\n\n更新後の概要。' \
   '{
+    expected_version: $expected_version,
     title: $title,
     author_agent: $author,
     status: "active",

@@ -109,7 +109,7 @@ sequenceDiagram
 
 | エンドポイント | チャネル | 用途・主なパラメータ |
 | :--- | :--- | :--- |
-| `GET /{channel}/memories` | `web` / `agent` | 許可ロール内の Memory 一覧を新しい順で取得（クエリフィルタ：`role`, `status`, `tier`, `tag`） |
+| `GET /{channel}/memories` | `web` / `agent` | 許可ロール内の Memory 一覧を新しい順で取得（クエリフィルタ：`role`, `status`, `tier`, `tag`）。一覧は本文（`body_md`）を含まないメタデータのみを返し、`limit`（既定 50・最大 100）と `cursor`（前ページの `next_cursor`）でページングする。`next_cursor` が `null` なら最終ページ。本文は単体取得で取得する |
 | `GET /{channel}/memories/{id}` | `web` / `agent` | 単一取得（権限外ロールは `403`） |
 | `POST /{channel}/memories` | `web` / `agent` | 新規作成（`version = 1` 自動採番、重複 ID は `409`） |
 | `PUT /{channel}/memories/{id}` | `web` / `agent` | 楽観ロック更新（`expected_version` 必須、旧版を `VER#` へ退避、競合は `409`） |

@@ -14,12 +14,14 @@ from common.ddb import (
     to_ddb_value,
 )
 from common.http import error_response, get_query_params, json_response, parse_json_body
+from common.pagination import parse_limit, query_type_index_page, to_list_entry
 from common.validation import (
     ValidationError,
     validate_artifact_kind,
     validate_body_md,
     validate_id,
     validate_non_empty_str,
+    validate_positive_int,
     validate_role_scopes,
     validate_sensitivity,
     validate_slug,
@@ -55,45 +57,35 @@ def list_artifacts(
     auth: AuthContext,
     event: dict[str, Any],
 ) -> dict[str, Any]:
-    """許可されたロール範囲内の Artifact 一覧を新しい順で返す。"""
+    """許可されたロール範囲内の Artifact 一覧を新しい順にページングして返す（本文は省略）。"""
     params = get_query_params(event)
     role_filter = params.get("role")
     status_filter = params.get("status")
     kind_filter = params.get("artifact_kind")
+    limit = parse_limit(params.get("limit"))
 
-    items: list[dict[str, Any]] = []
-    last_key: dict[str, Any] | None = None
+    def _matches(item: dict[str, Any]) -> bool:
+        scopes = item.get("role_scopes") or ["shared"]
+        if not auth.can_read_roles(scopes):
+            return False
+        if role_filter and role_filter not in scopes:
+            return False
+        if status_filter and item.get("status") != status_filter:
+            return False
+        if kind_filter and item.get("artifact_kind") != kind_filter:
+            return False
+        return True
 
-    while True:
-        kwargs: dict[str, Any] = {
-            "TableName": table_name,
-            "IndexName": "GSI1",
-            "KeyConditionExpression": "GSI1PK = :pk",
-            "ExpressionAttributeValues": {":pk": to_ddb_value("TYPE#artifact")},
-            "ScanIndexForward": False,
-        }
-        if last_key is not None:
-            kwargs["ExclusiveStartKey"] = last_key
-
-        res = ddb_client.query(**kwargs)
-        for raw_ddb in res.get("Items", []):
-            item = from_ddb_item(raw_ddb)
-            scopes = item.get("role_scopes") or ["shared"]
-            if not auth.can_read_roles(scopes):
-                continue
-            if role_filter and role_filter not in scopes:
-                continue
-            if status_filter and item.get("status") != status_filter:
-                continue
-            if kind_filter and item.get("artifact_kind") != kind_filter:
-                continue
-            items.append(_clean_item(item))
-
-        last_key = res.get("LastEvaluatedKey")
-        if not last_key:
-            break
-
-    return json_response(200, {"items": items})
+    items, next_cursor = query_type_index_page(
+        ddb_client, table_name, "artifact", _matches, limit, params.get("cursor")
+    )
+    return json_response(
+        200,
+        {
+            "items": [to_list_entry(item, _INTERNAL_KEYS) for item in items],
+            "next_cursor": next_cursor,
+        },
+    )
 
 
 def get_artifact(
@@ -167,6 +159,7 @@ def create_artifact(
         "sensitivity": sensitivity,
         "role_scopes": role_scopes,
         "artifact_kind": artifact_kind,
+        "version": 1,
         "related_ids": related_ids,
         "tags": tags,
         "body_md": body_md,
@@ -200,12 +193,16 @@ def update_artifact(
     event: dict[str, Any],
     now_fn: Callable[[], int] | None = None,
 ) -> dict[str, Any]:
-    """Artifact を更新する（created_at は保持し、両ロールスコープを検証）。"""
+    """楽観ロック付きで Artifact を更新する（created_at は保持し、両ロールスコープを検証）。"""
     item_id = validate_id(item_id)
     try:
         body = parse_json_body(event)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
+
+    expected_version = validate_positive_int(
+        body.get("expected_version"), "expected_version"
+    )
 
     current = _get_meta_item(ddb_client, table_name, item_id)
     if current is None or current.get("type") != "artifact":
@@ -223,6 +220,17 @@ def update_artifact(
     if not auth.can_write_roles(new_roles):
         return error_response(
             403, "FORBIDDEN", "変更後の role_scopes へ書き込む権限がありません"
+        )
+
+    # version 導入前に作成された Artifact は属性を持たないため version 1 とみなす
+    has_version_attr = "version" in current
+    current_version = current["version"] if has_version_attr else 1
+    if current_version != expected_version:
+        return error_response(
+            409,
+            "CONFLICT",
+            "version が競合しています。最新を取得して再試行してください",
+            {"current_version": current_version},
         )
 
     title = (
@@ -292,6 +300,7 @@ def update_artifact(
         "sensitivity": sensitivity,
         "role_scopes": new_roles,
         "artifact_kind": artifact_kind,
+        "version": expected_version + 1,
         "related_ids": related_ids,
         "tags": tags,
         "body_md": body_md,
@@ -301,16 +310,30 @@ def update_artifact(
     if app_slug is not None:
         record["app_slug"] = app_slug
 
+    # 読み取り後に他の更新（role_scopes 変更を含む）が割り込んだ場合は書き込まず 409 にする
+    if has_version_attr:
+        condition = "attribute_exists(PK) AND version = :expected_version"
+        condition_values: dict[str, Any] | None = {
+            ":expected_version": to_ddb_value(expected_version)
+        }
+    else:
+        condition = "attribute_exists(PK) AND attribute_not_exists(version)"
+        condition_values = None
+
+    put_kwargs: dict[str, Any] = {
+        "TableName": table_name,
+        "Item": to_ddb_item(record),
+        "ConditionExpression": condition,
+    }
+    if condition_values is not None:
+        put_kwargs["ExpressionAttributeValues"] = condition_values
+
     try:
-        ddb_client.put_item(
-            TableName=table_name,
-            Item=to_ddb_item(record),
-            ConditionExpression="attribute_exists(PK)",
-        )
+        ddb_client.put_item(**put_kwargs)
     except Exception as exc:
         if is_conditional_check_failed(exc):
             return error_response(
-                404, "NOT_FOUND", "指定された Artifact が見つかりません"
+                409, "CONFLICT", "更新中に競合が発生しました。最新を取得してください"
             )
         raise
 
