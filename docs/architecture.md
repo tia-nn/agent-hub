@@ -25,11 +25,10 @@
   - **Artifacts**: **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離構成。`agent-hub` 管理画面自体も 1 つの Artifact PWA `/apps/hub/`〔Artifacts / Memory の **2タブ構成**〕として提供、外出先思いつきやローカル作業依頼を溜める **アイデアメモ用 Artifact PWA〔例：`/apps/ideas/`〕** も独立 PWA として運用）＋ 必要に応じて Markdown 成果物
   - **Memory**: ロール可視性（`shared` / `secretary` / `coding` / `uncensored`）で分離された共通メモリ（※個別プロジェクトの記憶は Antigravity ネイティブ機能へ委譲）
 
-実データの扱いと公開範囲を分離するため、以下の **3層構造** を採用しています。
+実データの扱いと公開範囲を分離するため、以下の **2層構造** を採用しています（各ツールのクレデンシャル管理は各エージェント独自の仕組みへ委譲し、`agent-hub` 内では管理しません）。
 
-1. **GitHub パブリックリポジトリ（`agent-hub`）**: 設計書・憲法（`AGENTS.md`）・SKILL・テンプレート・AWS インフラ/アプリコード（`infra/`・`backend/`・`web/`：構築予定）の置き場。個人の実データは置かない。
-2. **AWS 個人専用クラウド（構築予定）**: `memory` / `artifacts` および各 PWA データの正本（**DynamoDB**）と、個人認証付き **独立 PWA 群（S3 + CloudFront + Cognito）**、および **API Gateway + Lambda（Python）**。
-3. **ローカル秘匿層（`local-private/` / `.env`、`.gitignore` 除外）**: API キー・パスワード・秘密鍵・自宅 VPN/LAN 設定等のクレデンシャル専用（`local_only`）および AWS 構築前の一時退避先。
+1. **GitHub パブリックリポジトリ（`agent-hub` / `public`）**: 設計書・憲法（`AGENTS.md`）・SKILL・テンプレート・AWS インフラ/アプリコード（`infra/`・`backend/`・`web/`）の置き場。個人の実データやクレデンシャルは置かない。
+2. **AWS 個人専用クラウド（`private_cloud`）**: `memory` / `artifacts` および各 PWA データの正本（**DynamoDB**）と、個人認証付き **独立 PWA 群（S3 + CloudFront + Cognito）**、および **API Gateway + Lambda（Python）**。
 
 ```mermaid
 flowchart TB
@@ -42,18 +41,17 @@ flowchart TB
 
     subgraph Linux["Linux ワークスペース"]
         AGY["Antigravity（コーディングロール・ステートレス同期 CLI / ローカル開発）"]
-        LocalPriv["ローカル秘匿層 local-private/（Git 追跡外・クレデンシャル等 local_only）"]
     end
 
     subgraph Windows["Windows デスクトップ"]
         OCLocal["OpenClaw ローカル（秘書ロール② / 無検閲ロール・LM Studio / Featherless AI）"]
     end
 
-    subgraph GitHubRepo["GitHub パブリックリポジトリ agent-hub"]
+    subgraph GitHubRepo["GitHub パブリックリポジトリ agent-hub（public）"]
         Repo["設計・憲法・SKILL・テンプレート・IaC/API/PWA コード（実データなし）"]
     end
 
-    subgraph AWS["AWS 個人専用クラウド（構築予定）"]
+    subgraph AWS["AWS 個人専用クラウド（private_cloud）"]
         CF["CloudFront + S3（OAC・厳格CSP・/apps/hub/ 2タブ管理PWA ＋ /apps/ideas/ 等）"]
         Cognito["Cognito User Pool（セルフサインアップ無効・MFA・/auth/callback 共通）"]
         APIGW["API Gateway HTTP API（Cognito JWT / ロール・アプリ別 Bearer 認証）"]
@@ -79,13 +77,11 @@ flowchart TB
     AGY -->|"git / gh CLI（コード・設計のみ）"| Repo
     AGY -->|"HTTPS + Bearer（coding / shared / allowed_apps）"| APIGW
     AGY -->|"同期 CLI 呼出（LM Studio 直叩きなし・経路未確認）"| OCLocal
-    AGY -->|"Muse メール経由で非同期依頼（local_only 禁止）"| MuseMail
+    AGY -->|"Muse メール経由で非同期依頼（認証情報禁止）"| MuseMail
     MuseMail --> Muse
-    AGY <-->|"local_only / 構築前一時退避"| LocalPriv
 
-    OCLocal -->|"パワーアップモード（クレデンシャル〔local_only〕送信禁止）"| Featherless
+    OCLocal -->|"パワーアップモード（クレデンシャル送信禁止）"| Featherless
     OCLocal <-->|"HTTPS + Bearer（secretary / uncensored / shared / allowed_apps）"| APIGW
-    OCLocal <-->|"ローカル完結データ参照"| LocalPriv
 
     Muse <-->|"AWS HTTP API（目標・仕様未確認）"| APIGW
 ```
@@ -97,8 +93,8 @@ flowchart TB
 | エージェント | 担当ロール | 位置づけ | 強み・担当領域 | やらないこと（移譲すべき作業） | 実行環境・接続手段 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Antigravity** | `coding` | 開発・自動化・ハブ役 | コーディング、AWS 基盤（CDK TypeScript / Lambda Python）開発・デプロイ、独立 PWA 作成、テスト、CLI 実行、API 経由の Artifacts/Memory 管理（個別プロジェクト記憶は Antigravity ネイティブ機能へ委譲） | 外部サービス（Gmail 等）の日常代行、無検閲・表現制約緩和が必要な推論・創作（Featherless AI への直接呼出も含め OpenClaw ローカルへ委譲）、スマホからの即時窓口 | Linux 等ワークスペース（`git`, `gh`, `cdk`, `curl`, SKILL）<br>・ステートレス作業は同期 CLI 呼出<br>・ローカル開発は端末上で対話実行 |
-| **Meta Muse** | `secretary` | 個人秘書①（日常・外部窓口） | スマホからの自律タスク実行、外部アプリ連携（スケジュール・メール・SNS 等）、情報収集と Muse メール窓口での受付（※Identity/Soul は OpenClaw 管理） | ローカルコード編集、認証情報や `local_only` 情報の外部送信、GitHub への個人情報書き込み、無検閲の大規模推論 | スマホアプリ（OpenClaw・コネクター ※API 連携仕様は未確認）＋ **Muse メール経由** |
-| **OpenClaw（ローカル）** | `secretary` / `uncensored` | 個人秘書②（ローカル・無検閲の統合窓口） | 外部送信ゼロのプライバシー保護、無検閲対応、個人秘書の機密相談、**通常モード（LM Studio）** と **パワーアップモード（Featherless AI・同一 Identity/Soul・`private_cloud` の極秘相談含む送信可）** の使い分け（※Identity/Soul は OpenClaw 管理） | リポジトリ全体の大規模コード変更（`coding` ロールへ委譲）、`local_only`（クレデンシャル・自宅ネットワーク設定等）の外部／Featherless バックエンド送信 | Windows デスクトップ（**OpenClaw CLI** 経由、LM Studio 直叩きなし ※具体コマンド・切替仕様・到達経路は未確認） |
+| **Meta Muse** | `secretary` | 個人秘書①（日常・外部窓口） | スマホからの自律タスク実行、外部アプリ連携（スケジュール・メール・SNS 等）、情報収集と Muse メール窓口での受付（※Identity/Soul は OpenClaw 管理） | ローカルコード編集、認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論 | スマホアプリ（OpenClaw・コネクター ※API 連携仕様は未確認）＋ **Muse メール経由** |
+| **OpenClaw（ローカル）** | `secretary` / `uncensored` | 個人秘書②（ローカル・無検閲の統合窓口） | 外部クラウド送信ゼロの完全ローカル推論、無検閲対応、個人秘書の機密相談、**通常モード（LM Studio）** と **パワーアップモード（Featherless AI・同一 Identity/Soul・`private_cloud` の極秘相談含む送信可）** の使い分け（※Identity/Soul は OpenClaw 管理） | リポジトリ全体の大規模コード変更（`coding` ロールへ委譲）、クレデンシャル・接続秘匿情報の外部／Featherless バックエンド送信 | Windows デスクトップ（**OpenClaw CLI** 経由、LM Studio 直叩きなし ※具体コマンド・切替仕様・到達経路は未確認） |
 
 ---
 
@@ -112,8 +108,8 @@ flowchart TB
 
 | 発信元 ＼ 宛先 | OpenClaw（ローカル）<br>（通常：LM Studio / パワーアップ：Featherless AI） | Antigravity パターン①（ステートレス） | Antigravity パターン②（ローカル依存） | Meta Muse | AWS 個人専用クラウド API |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Antigravity**<br>（Linux / `coding`） | **同期 CLI**（自宅 VPN 経由 SSH 等 ※到達経路未確認。Featherless へは直接呼ばず OpenClaw へ委譲） | —（自己実行） | —（ローカル端末開中なら直接対話） | **非同期**<br>（Muse メール経由・`local_only` 禁止） | **同期 HTTP**（`coding` / `shared` + `allowed_apps`） |
-| **OpenClaw（ローカル）**<br>（Windows / `secretary`②・`uncensored`） | —（自己実行・大規模推論時はパワーアップモードで Featherless AI API 使用、クレデンシャル送信禁止） | **同期 CLI**（到達可能時 ※未確認） | **非同期**<br>（`/agent/apps/ideas/records` 経由） | **非同期**<br>（Muse メール経由・`local_only` 禁止） | **同期 HTTP**（`secretary` / `uncensored` / `shared` + `allowed_apps`） |
+| **Antigravity**<br>（Linux / `coding`） | **同期 CLI**（自宅 VPN 経由 SSH 等 ※到達経路未確認。Featherless へは直接呼ばず OpenClaw へ委譲） | —（自己実行） | —（ローカル端末開中なら直接対話） | **非同期**<br>（Muse メール経由・認証情報禁止） | **同期 HTTP**（`coding` / `shared` + `allowed_apps`） |
+| **OpenClaw（ローカル）**<br>（Windows / `secretary`②・`uncensored`） | —（自己実行・大規模推論時はパワーアップモードで Featherless AI API 使用、クレデンシャル送信禁止） | **同期 CLI**（到達可能時 ※未確認） | **非同期**<br>（`/agent/apps/ideas/records` 経由） | **非同期**<br>（Muse メール経由・認証情報禁止） | **同期 HTTP**（`secretary` / `uncensored` / `shared` + `allowed_apps`） |
 | **Meta Muse**<br>（スマホ / `secretary`①） | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由） | **直接 CLI 不可**<br>（原則 AWS API または人間経由） | **非同期**<br>（`/agent/apps/ideas/records` 経由 ※API仕様未確認） | —（自己実行） | **同期 HTTP**（目標・`secretary` / `shared` + `allowed_apps` ※認証仕様未確認） |
 
 ### 3.2 Antigravity 呼び出しの 2 パターン整理
@@ -127,15 +123,15 @@ Antigravity への依頼は、**「端末ローカルに開いているプロジ
 
 ### 3.3 タスク移譲優先順位（ガードレール順）とルーティング決定木
 
-1. **機密性・外部送信可否（最優先）**: `local_only`（クレデンシャル・自宅ネットワーク設定等）→ **OpenClaw（ローカル / LM Studio）**（`local-private/` 完結）／ `private_cloud`（極秘相談・無検閲含む正本）→ **AWS 個人専用クラウド**（GitHub 公開禁止、クレデンシャル以外は Featherless AI 送信可）
+1. **機密・プライバシー境界の確認（最優先）**: クレデンシャル・接続秘匿情報は各エージェント独自の仕組みで管理し、エージェント間で受け渡さない。個人データ・極秘相談（`private_cloud`）は **AWS 個人専用クラウド** を正本とし（GitHub 公開禁止、クレデンシャル以外は Featherless AI 送信可）、外部クラウド推論へ一切出したくない完全ローカル処理が必要な場合は **OpenClaw（ローカル / LM Studio）** で処理する
 2. **コーディング・システム実行（`coding`）**: ステートレスなら **Antigravity 同期 CLI**、ローカルプロジェクト改修なら **アイデアメモ PWA（`/apps/ideas/`）→ ローカル Antigravity**
 3. **無検閲・表現制約緩和（`uncensored`）**: まず **OpenClaw（ローカル）** へ集約。ローカル LLM 性能を超える大規模・長文推論は **OpenClaw（ローカル）のパワーアップモード（Featherless AI バックエンド・クレデンシャル送信禁止）** で処理
 4. **日常秘書・外部サービス操作（`secretary`）**: **Meta Muse**（他エージェントからの依頼は **Muse メール経由**）
 
 ```mermaid
 flowchart TD
-    Start["タスク発生"] --> Q1{"クレデンシャル・自宅ネットワーク設定等（local_only）か？"}
-    Q1 -->|"はい（local_only）"| OC1["OpenClaw（ローカル / LM Studio）へ同期 CLI 呼出（local-private/ 完結）"]
+    Start["タスク発生（前提：クレデンシャルは各環境で管理し受け渡さない）"] --> Q1{"外部クラウド推論へ一切出さない完全ローカル推論が必要か？"}
+    Q1 -->|"はい"| OC1["OpenClaw（ローカル / LM Studio）で処理"]
     Q1 -->|"いいえ"| Q2{"コード編集・CDK/CLI・PWA 開発が必要か？"}
     Q2 -->|"はい"| Q2a{"ローカル端末の進行中プロジェクト状態に依存するか？"}
     Q2a -->|"いいえ（ステートレス／自己完結）"| AGY1["Antigravity パターン①：同期 CLI で実行"]
@@ -145,8 +141,8 @@ flowchart TD
     Q4 -->|"いいえ"| OC2["OpenClaw（ローカル / LM Studio）で処理（AWS uncensored へ保存）"]
     Q4 -->|"はい"| Feather["OpenClaw（ローカル）パワーアップモード（Featherless AI バックエンド・クレデンシャル禁止）"]
     Q3 -->|"いいえ"| Q5{"外部アプリ操作・日常秘書タスクか？"}
-    Q5 -->|"はい"| Muse["Meta Muse へ依頼（外部からは Muse メール経由・local_only 禁止）"]
-    Q5 -->|"いいえ（調査・文章整理・記憶更新）"| Any["現在開いているロールで処理し AWS DynamoDB へ保存（構築前は local-private/）"]
+    Q5 -->|"はい"| Muse["Meta Muse へ依頼（外部からは Muse メール経由・認証情報禁止）"]
+    Q5 -->|"いいえ（調査・文章整理・記憶更新）"| Any["現在開いているロールで処理し AWS DynamoDB へ保存"]
 ```
 
 ---
@@ -270,23 +266,23 @@ https://<cloudfront-domain>/
 ### 5.1 同期呼び出し（基本・ファースト）
 1. **OpenClaw（ローカル・同期 CLI / 2バックエンド構成）**
    - Windows デスクトップ上の OpenClaw を **CLI 経由で同期呼び出し** する。
-   - **通常モード（LM Studio バックエンド）**: **まずは LM Studio API への直叩きは行わない。** 具体的な CLI コマンドおよび Linux 等からの到達経路（自宅 VPN 経由の SSH 実行等）は **実機未確認** のため、確認後に `.env`（`OPENCLAW_LOCAL_CLI` 等）へ設定する。実 IP や接続認証情報は GitHub や AWS に置かない。
+   - **通常モード（LM Studio バックエンド）**: **まずは LM Studio API への直叩きは行わない。** 具体的な CLI コマンドおよび Linux 等からの到達経路（自宅 VPN 経由の SSH 実行等）は **実機未確認** のため、確認後に呼び出し元の環境変数（`OPENCLAW_LOCAL_CLI` 等）へ設定する。実 IP や接続認証情報は GitHub や AWS に置かない。
    - **パワーアップモード（Featherless AI バックエンド・`https://api.featherless.ai/v1`）**: 同じ Identity / Soul のまま、ローカル GPU で動かない大規模モデル・長文処理を行うクラウドモード。Antigravity からは直接呼び出さず、OpenClaw（ローカル）側でのみ使用する（Identity / Soul を維持したまま CLI・設定で切り替える具体仕様は **実機未確認**）。
-     - **必須ガードレール**: ① **`local_only`（クレデンシャル・AWS トークン・自宅 VPN/LAN 詳細）送信厳禁**（クレデンシャルを含まない `private_cloud` の極秘・無検閲相談は送信可）、② **クレデンシャルを扱ったセッションからの途中切替禁止**（含まない通常会話は途中切替可）、③ **Identity / Soul へのクレデンシャル直書き禁止**（個人の好み・設定等は記載可）。
+     - **必須ガードレール**: ① **クレデンシャル・AWS トークン・自宅 VPN/LAN 詳細の送信厳禁**（クレデンシャルを含まない `private_cloud` の極秘・無検閲相談は送信可）、② **クレデンシャルを扱ったセッションからの途中切替禁止**（含まない通常会話は途中切替可）、③ **Identity / Soul へのクレデンシャル直書き禁止**（個人の好み・設定等は記載可）。
 2. **Antigravity（ステートレス同期 CLI — パターン①）**
    - 新規 Artifact PWA の生成や単発スクリプト・技術調査など自己完結タスクを CLI 経由で同期実行する（具体的な非対話コマンド・外部端末からの到達経路は実機未確認）。
 3. **AWS 個人専用クラウド API（共通 Memory / Artifact / アプリデータ読み書き）**
-   - 各エージェント（構築後）が API Gateway 経由で `agent-hub-items` を読み書きする。API 仕様例は [.agents/skills/multi-agent-hub/references/api-patterns.md](../.agents/skills/multi-agent-hub/references/api-patterns.md) を参照。
+   - 各エージェントが API Gateway 経由で `agent-hub-items` を読み書きする。API 仕様例は [.agents/skills/multi-agent-hub/references/api-patterns.md](../.agents/skills/multi-agent-hub/references/api-patterns.md) を参照。
 
 ### 5.2 非同期受け渡し（同期できない境界のみ）
 - **Meta Muse 宛て（Muse メール経由）**:
-  - 外部から Meta Muse を直接起動する API がないため、他エージェントや人間からの非同期依頼は **Muse メール経由** で送る（※外部メール経路を通るため、`local_only`・認証情報は送信禁止）。
+  - 外部から Meta Muse を直接起動する API がないため、他エージェントや人間からの非同期依頼は **Muse メール経由** で送る（※外部メール経路を通るため、認証情報・クレデンシャルは送信禁止）。
 - **Antigravity パターン②宛て（アイデアメモ用 Artifact PWA `/apps/ideas/` 経由）**:
-  - ローカル端末で開いているプロジェクトの改修など、外部から同期実行できないタスクは **アイデアメモ用 Artifact PWA（`/apps/ideas/`）** に記録する（AWS 構築後は、`allowed_apps: ["ideas"]` を持つエージェントから `/agent/apps/ideas/records` 経由で直接記録・参照・完了更新が可能）。ローカル端末で対象プロジェクトを開いた際に、Antigravity が未消化メモを確認して処理する。
+  - ローカル端末で開いているプロジェクトの改修など、外部から同期実行できないタスクは **アイデアメモ用 Artifact PWA（`/apps/ideas/`）** に記録する（`allowed_apps: ["ideas"]` を持つエージェントから `/agent/apps/ideas/records` 経由で直接記録・参照・完了更新が可能）。ローカル端末で対象プロジェクトを開いた際に、Antigravity が未消化メモを確認して処理する。
 
 ### 5.3 OpenClaw（ローカル）の外部ツール連携時の隔離ポイント
-- ローカルの参照許可パスは `local-private/` 等必要な範囲に限定する。
-- GitHub 連携を利用する場合でも、`local_only` および `private_cloud` の会話コンテキストを誤って GitHub パブリックリポジトリへ書き込ませないよう徹底する。
+- ローカルの参照許可パスは必要最小限の範囲に限定する。
+- GitHub 連携を利用する場合でも、クレデンシャルや `private_cloud` の会話コンテキストを誤って GitHub パブリックリポジトリへ書き込ませないよう徹底する。
 
 ---
 
@@ -304,8 +300,8 @@ https://<cloudfront-domain>/
 | メモリ区分 | `role_scopes` | `sensitivity` / 保存先 | 扱う内容の例・運用方針 |
 | :--- | :--- | :--- | :--- |
 | **全ロール共通** | `["shared"]` | `private_cloud`（AWS DynamoDB）<br>※公開基本方針のみ GitHub（`public`） | 回答スタイル、言語方針、自分の大枠プロファイル、横断目標 |
-| **秘書ロール限定** | `["secretary"]` | `private_cloud`（AWS DynamoDB）<br>※認証情報のみ `.env` / `local-private/`（`local_only`） | 日常の予定傾向、生活習慣、人間関係メモ、外部サービス連携の前提 |
-| **無検閲ロール限定** | `["uncensored"]` | `private_cloud`（AWS DynamoDB、極秘相談含む正本。認証情報のみ `local_only`） | 創作の世界観・キャラ設定、表現制約緩和が要る思考実験や個人・極秘相談の文脈 |
+| **秘書ロール限定** | `["secretary"]` | `private_cloud`（AWS DynamoDB）<br>※認証情報は各ツール独自管理（保存禁止） | 日常の予定傾向、生活習慣、人間関係メモ、外部サービス連携の前提 |
+| **無検閲ロール限定** | `["uncensored"]` | `private_cloud`（AWS DynamoDB、極秘相談含む正本。認証情報は保存禁止） | 創作の世界観・キャラ設定、表現制約緩和が要る思考実験や個人・極秘相談の文脈 |
 | **コーディング横断** | `["coding"]` | `private_cloud`（AWS DynamoDB、最小限） | 複数プロジェクト横断の技術方針・共通環境メモのみ<br>**※個別プロジェクトの記憶は Antigravity ネイティブの仕組みへ委譲し、ここには重複登録しない** |
 
 #### Memory の「承認なし自動保存 ＋ 事後ロールバック型」ガードレール
@@ -313,11 +309,11 @@ https://<cloudfront-domain>/
 1. **トークン単位のロール権限分離**: Authorizer で `allowed_roles`（および `allowed_apps`）を検証し、他ロール領域の読込・書込や未許可の `shared` 改変を防ぐ。
 2. **更新履歴の自動退避（TTL 約 3 ヶ月）**: `PUT /agent/memories/{id}` で上書き保存する際、`TransactWriteItems` により旧版を `SK = VER#<6桁ゼロ埋め>`（90 日 TTL 付き）として自動退避し、管理画面 PWA（`/apps/hub/`）からいつでも非破壊ロールバック可能にする。
 3. **楽観ロック（`expected_version`）とサイズ上限**: `POST`（新規）と `PUT`（更新）を分離し、同時更新による先書き消失と冗長ログ蓄積による肥大化を防ぐ。
-4. **`local_only` セッションの分離**: クレデンシャル等（`local_only`）を扱うセッションでは AWS API や Featherless AI バックエンドを呼び出さない。
+4. **機密レベルの検証とクレデンシャル排除**: `sensitivity` は `public` / `private_cloud` のみを許可し、クレデンシャルや接続秘匿情報は Memory へ保存しない。
 
-### 6.2 ファイル命名規則（ローカル・テンプレート参照時）
-- **Artifact**: `artifacts/YYYYMMDD_<slug>.md`（`templates/artifact.md` 準拠。PWA の場合は `/apps/<app-slug>/`）
-- **Memory**: `local-private/memory/mem-<slug>.md`（`templates/memory.md` 準拠。AWS 構築前のローカル退避または `local_only` 時）
+### 6.2 ファイル命名規則（公開資料・テンプレート参照時）
+- **Artifact**: `artifacts/YYYYMMDD_<slug>.md`（`templates/artifact.md` 準拠、`public` な汎用資料のみ GitHub 配置可。PWA の場合は `/apps/<app-slug>/`）
+- **Memory**: AWS DynamoDB 正本（`templates/memory.md` 準拠。公開可能な基本方針のみ `memory/context.md`）
 
 ### 6.3 共通メタデータスキーマ（YAML frontmatter / DynamoDB 属性対応）
 
@@ -328,7 +324,7 @@ https://<cloudfront-domain>/
 | `title` | 必須 | 日本語の簡潔なタイトル |
 | `author_agent` | 必須 | `antigravity` / `meta-muse` / `openclaw-local` / `user` |
 | `status` | 必須 | `draft` / `active` / `archived` |
-| `sensitivity` | 必須 | `public` / `private_cloud` / `local_only` |
+| `sensitivity` | 必須 | `public` / `private_cloud` |
 | `role_scopes` | 必須 | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]`（Memory・Artifact とも明示指定必須） |
 | `tier` | memory 任意 | `core`（常時読込） / `on_demand`（必要時のみ読込） |
 | `version` | memory 推奨 | 整数（`1, 2, 3...` 楽観ロック・履歴管理用） |
@@ -348,16 +344,16 @@ https://<cloudfront-domain>/
 
 ### 7.1 GitHub コミット前チェックリスト（Public リポジトリ保護）
 `agent-hub` はパブリックリポジトリとして維持するため、`git commit` / `git push` の前に Antigravity（およびユーザー）は必ず以下を確認します。
-1. `git status` で `.env` や `local-private/` がステージされていないこと。
+1. `git status` で一時的な秘密鍵やローカル設定ファイル等がステージされていないこと。
 2. `git diff --cached` に以下が含まれていないこと：
    - 実名・メールアドレス・電話番号・住所・家族/知人情報
    - API キー、トークン、パスワード、VPN 事前共有鍵（PSK）、Cognito 実設定値
    - 自宅 LAN のプライベート IP、グローバル IP、DDNS ホスト名、VPN の詳細経路・機器型番
    - 個人の予定・家計・医療・無検閲創作などの実メモリデータ
-3. `sensitivity` が `public` 以外（`private_cloud` または `local_only`）のデータが追跡対象に含まれていないこと。
+3. `sensitivity` が `public` 以外（`private_cloud`）のデータが追跡対象に含まれていないこと。
 
 ### 7.2 AWS 運用上のセキュリティ・コストガードレール
 - **Cognito セルフサインアップ無効化の維持**: デプロイ後も一般ユーザーが新規登録できない設定を常に確認する。
 - **トークンローテーションとロール・アプリ別最小権限**: エージェント別 Bearer トークンは `allowed_roles` と `allowed_apps` を絞ったうえで SSM Parameter Store で管理し、万一漏洩時は即座に差し替える。
 - **サーバーレス・従量課金構成の維持**: NAT Gateway や常時稼働インスタンスを増設せず、低コストを保つ。
-- **`local_only` 境界の厳守**: API キー・認証情報・自宅ネットワーク設定（`local_only`）は `.env` / `local-private/` に留める（クレデンシャルを含まない極秘相談等のデータ正本は AWS `private_cloud` で管理）。
+- **クレデンシャル非管理の徹底**: API キー・認証情報・自宅ネットワーク設定は各エージェント環境独自の仕組みで管理し、`agent-hub`（GitHub / AWS DynamoDB / エージェント間通信）には保存・送信しない（クレデンシャルを含まない極秘相談等のデータ正本は AWS `private_cloud` で管理）。

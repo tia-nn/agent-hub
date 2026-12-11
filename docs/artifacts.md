@@ -94,7 +94,6 @@ https://<cloudfront-domain>/
 | **エージェント向け** | Bearer トークン + Lambda Authorizer（**`allowed_apps`** に `{slug}` が含まれる場合のみ許可、権限外は `403`） | `GET /agent/apps/{slug}/records`<br>`GET / PUT / DELETE /agent/apps/{slug}/records/{key}` |
 
 - `key` は先頭英数字・以降英数字/`._-` の 1〜128 文字。
-- ペイロード内のネスト構造を含めて `sensitivity: "local_only"` が含まれている場合は `400 Bad Request` で拒否されます。
 - ペイロードサイズ上限は UTF-8 で **300KB（`MAX_BODY_BYTES`）** です。
 - `PK` / `SK` / `GSI1*` / `app_slug` / `key` / `created_at` / `updated_at` はシステム予約キーとして自動管理されます。
 
@@ -115,7 +114,7 @@ https://<cloudfront-domain>/
 | `title` | 必須 | 空でない文字列（最大 512 文字） |
 | `author_agent` | 必須 | `antigravity` / `meta-muse` / `openclaw-local` / `user`（最大 128 文字） |
 | `status` | 任意（既定 `active`） | `draft` → `active` → `archived` |
-| `sensitivity` | 任意（既定 `private_cloud`） | `public` / `private_cloud`（**`local_only` は AWS API で `400` 拒否**） |
+| `sensitivity` | 任意（既定 `private_cloud`） | `public` / `private_cloud`（これ以外の値は `400` 拒否） |
 | `role_scopes` | **必須** | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]` の 1 件以上。うっかり全ロール共有を防ぐため省略不可 |
 | `artifact_kind` | 任意（既定 `doc`） | `pwa` / `doc` |
 | `app_slug` | `pwa` 時必須 | 小文字英数字とハイフン 1〜64 文字（例：`hub`, `ideas`） |
@@ -138,13 +137,12 @@ https://<cloudfront-domain>/
 
 ---
 
-## 7. 保存先の使い分け（3層分離）
+## 7. 保存先の使い分け（2層分離）
 
 | 機密レベル・用途 | 保存先 |
 | :--- | :--- |
 | 公開可能な汎用資料・設計書（`public`） | GitHub パブリックリポジトリ `artifacts/YYYYMMDD_<slug>.md` または AWS DynamoDB |
-| 個人専用の非公開 Artifact・独立 PWA メタデータ（`private_cloud`） | **AWS DynamoDB**（構築前は `local-private/artifacts/` へ一時退避）。GitHub 公開禁止 |
-| クレデンシャル等を含む成果物（`local_only`） | **`local-private/artifacts/` のみ**（AWS・GitHub・外部送信厳禁） |
+| 個人専用の非公開 Artifact・独立 PWA メタデータ（`private_cloud`） | **AWS DynamoDB**（GitHub 公開禁止。クレデンシャルは含めない） |
 
 ---
 

@@ -87,7 +87,7 @@ class AppRecordsApiTests(unittest.TestCase):
         )
         self.assertEqual(code_del2, 404)
 
-    def test_allowed_apps_and_local_only_guard(self) -> None:
+    def test_allowed_apps_guard(self) -> None:
         # 許可されていないアプリへのアクセスは 403
         code_forbid, _ = self._call(
             make_agent_event(
@@ -107,17 +107,6 @@ class AppRecordsApiTests(unittest.TestCase):
             )
         )
         self.assertEqual(code_forbid_put, 403)
-
-        # ペイロード内（ネスト含む）に sensitivity: local_only があれば 400
-        code_local, _ = self._call(
-            make_agent_event(
-                "PUT",
-                "/agent/apps/ideas/records/idea-bad",
-                {"meta": {"sensitivity": "local_only"}, "note": "secret"},
-                allowed_apps=["ideas"],
-            )
-        )
-        self.assertEqual(code_local, 400)
 
 
 if __name__ == "__main__":

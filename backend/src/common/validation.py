@@ -40,13 +40,11 @@ def validate_positive_int(value: Any, field_name: str) -> int:
 
 
 def validate_sensitivity(value: Any, default: str | None = None) -> str:
-    """sensitivity を検証し、local_only のクラウド送信を明示的に拒否する。"""
+    """sensitivity を検証する（public / private_cloud の 2 層のみ許可）。"""
     if value is None:
         if default is not None:
             return default
         raise ValidationError("sensitivity は必須です")
-    if value == "local_only":
-        raise ValidationError("sensitivity 'local_only' is not allowed on AWS")
     if not isinstance(value, str) or value not in VALID_SENSITIVITIES:
         raise ValidationError(
             f"sensitivity は {sorted(VALID_SENSITIVITIES)} のいずれかを指定してください"
@@ -176,15 +174,3 @@ def validate_body_md(value: Any, default: str = "") -> str:
             f"body_md のサイズが上限（{MAX_BODY_BYTES} bytes）を超えています"
         )
     return value
-
-
-def reject_local_only_in_payload(data: Any) -> None:
-    """ペイロード内のネスト構造を再帰走査し、sensitivity='local_only' を拒否する。"""
-    if isinstance(data, dict):
-        if data.get("sensitivity") == "local_only":
-            raise ValidationError("sensitivity 'local_only' is not allowed on AWS")
-        for val in data.values():
-            reject_local_only_in_payload(val)
-    elif isinstance(data, list):
-        for item in data:
-            reject_local_only_in_payload(item)

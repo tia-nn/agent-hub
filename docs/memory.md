@@ -24,8 +24,8 @@ Memory は `role_scopes` によってロール間の可視性を厳格に分離�
 | メモリ区分 | `role_scopes` | `sensitivity` / 保存先 | 扱う内容の例・運用方針 |
 | :--- | :--- | :--- | :--- |
 | **全ロール共通** | `["shared"]` | `private_cloud`（AWS DynamoDB）<br>※公開可能な基本方針のみ GitHub `memory/context.md`（`public`） | 回答スタイル、言語方針、自分の大枠プロファイル、横断目標 |
-| **秘書ロール限定** | `["secretary"]` | `private_cloud`（AWS DynamoDB）<br>※認証情報のみ `.env` / `local-private/`（`local_only`） | 日常の予定傾向、生活習慣、人間関係メモ、外部サービス連携の前提 |
-| **無検閲ロール限定** | `["uncensored"]` | `private_cloud`（AWS DynamoDB、極秘相談含む正本。認証情報のみ `local_only`） | 創作の世界観・キャラ設定、表現制約緩和が要る思考実験や個人・極秘相談の文脈 |
+| **秘書ロール限定** | `["secretary"]` | `private_cloud`（AWS DynamoDB）<br>※認証情報は各ツール独自管理（保存禁止） | 日常の予定傾向、生活習慣、人間関係メモ、外部サービス連携の前提 |
+| **無検閲ロール限定** | `["uncensored"]` | `private_cloud`（AWS DynamoDB、極秘相談含む正本。認証情報は保存禁止） | 創作の世界観・キャラ設定、表現制約緩和が要る思考実験や個人・極秘相談の文脈 |
 | **コーディング横断** | `["coding"]` | `private_cloud`（AWS DynamoDB、最小限） | 複数プロジェクト横断の技術方針・共通環境メモのみ |
 
 ### 個別プロジェクト記憶の委譲方針（`coding` ロール）
@@ -75,8 +75,8 @@ sequenceDiagram
 3. **管理画面 PWA からの非破壊ロールバック**:
    - `/apps/hub/` の Memory タブから `GET /web/memories/{id}/versions` で履歴を確認し、`POST /web/memories/{id}/rollback` で 1 クリック復元できます。
    - 復元時は現在版も `VER#` へ退避したうえで **`version + 1` の新版**（`restored_from_version` 付き）として書き込むため、ロールバック自体もやり直し可能です。
-4. **`local_only` の明示的拒否とサイズ上限**:
-   - `sensitivity: "local_only"` が送信された場合は `400 Bad Request` で拒否します（クレデンシャル等を扱うセッションでは AWS API を呼ばず `local-private/` 完結とします）。
+4. **機密レベルの厳格検証とサイズ上限**:
+   - `sensitivity` は `public` / `private_cloud` のみを許可し、それ以外の値は `400 Bad Request` で拒否します（クレデンシャル等は各エージェント独自の仕組みで管理し、Memory には保存しません）。
    - `body_md` のサイズ上限は UTF-8 で **300KB（`MAX_BODY_BYTES`）** に制限し、冗長ログ蓄積による肥大化を防ぎます。
 
 ---
@@ -97,7 +97,7 @@ sequenceDiagram
 | `title` | 必須 | 空でない文字列（最大 512 文字） |
 | `author_agent` | 必須 | `antigravity` / `meta-muse` / `openclaw-local` / `user`（最大 128 文字） |
 | `status` | 任意（既定 `active`） | `draft` → `active` → `archived` |
-| `sensitivity` | 任意（既定 `private_cloud`） | `public` / `private_cloud`（**`local_only` は AWS API で `400` 拒否**） |
+| `sensitivity` | 任意（既定 `private_cloud`） | `public` / `private_cloud`（これ以外の値は `400` 拒否） |
 | `role_scopes` | **必須** | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]` の 1 件以上 |
 | `tier` | 任意（既定 `on_demand`） | `core`（常時読込） / `on_demand`（必要時のみ読込） |
 | `version` | 自動管理 | 楽観ロック用整数（新規は `1`、更新・ロールバックごとに `+1`） |
@@ -118,13 +118,12 @@ sequenceDiagram
 
 ---
 
-## 5. 保存先の使い分け（3層分離）
+## 5. 保存先の使い分け（2層分離）
 
 | 機密レベル・用途 | 保存先 |
 | :--- | :--- |
 | 公開可能な基本方針コンテキスト（`public`） | GitHub パブリックリポジトリ [memory/context.md](../memory/context.md) または AWS DynamoDB |
-| 個人専用のロール別共通メモリ（`private_cloud`） | **AWS DynamoDB**（構築前は `local-private/memory/mem-<slug>.md` へ一時退避）。GitHub 公開禁止 |
-| クレデンシャル・接続秘匿情報（`local_only`） | **`.env` / `local-private/memory/` のみ**（AWS・GitHub・Featherless AI・Muse メール送信厳禁） |
+| 個人専用のロール別共通メモリ（`private_cloud`） | **AWS DynamoDB**（GitHub 公開禁止。クレデンシャルは各エージェント独自管理とし保存しない） |
 
 ---
 

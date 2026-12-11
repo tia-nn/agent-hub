@@ -18,7 +18,6 @@ from common.http import error_response, json_response, parse_json_body
 from common.validation import (
     MAX_BODY_BYTES,
     ValidationError,
-    reject_local_only_in_payload,
     validate_key,
     validate_slug,
 )
@@ -112,8 +111,6 @@ def put_record(
         body = parse_json_body(event)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-
-    reject_local_only_in_payload(body)
 
     serialized_bytes = len(json.dumps(body, ensure_ascii=False).encode("utf-8"))
     if serialized_bytes > MAX_BODY_BYTES:

@@ -489,7 +489,7 @@
     );
     row.appendChild(
       makeFieldGroup(
-        "機密レベル（local_only 不可）",
+        "機密レベル",
         makeSelect(
           "sensitivity",
           ["private_cloud", "public"],
@@ -573,7 +573,7 @@
     );
     row.appendChild(
       makeFieldGroup(
-        "機密レベル（local_only 不可）",
+        "機密レベル",
         makeSelect(
           "sensitivity",
           ["private_cloud", "public"],

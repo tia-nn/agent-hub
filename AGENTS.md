@@ -8,18 +8,19 @@
 - **既存手段＋軽量クラウド API の活用**: 共通 MCP サーバーの新設は前提とせず、AWS 上の軽量 REST API（API Gateway + Lambda + DynamoDB：構築予定）と既存の CLI・OpenAI 互換 API・既存 MCP / コネクターを組み合わせて運用する。
 - **秘書・無検閲ロールのシステムプロンプト委譲**: 秘書・無検閲ロール（Meta Muse / OpenClaw ローカル）は **OpenClaw** によりそれぞれの **Identity / Soul** を保持しているため、`agent-hub` 側ではシステムプロンプトを定義せず、接続経路・ロール権限・機密境界のみを定める。
 
-## 2. 機密レベル定義とパブリックリポジトリ保護ガードレール
+## 2. 機密レベル定義（2層構造）とクレデンシャル非管理ガードレール
 
 | レベル | 扱い | 保存先 | 渡してよいエージェント |
 | :--- | :--- | :--- | :--- |
 | **`public`** | 公開可能・一般技術情報・匿名化済み知識 | GitHub パブリックリポジトリ（設計・ルール・コード・テンプレート）または AWS DynamoDB | 全エージェント |
-| **`private_cloud`** | 個人専用の共通メモリ・進行中プロジェクト・非公開 Artifacts・**無検閲／極秘相談（クレデンシャル除く）** | **AWS 個人専用クラウド**（認証付き DynamoDB + 独立 PWA 群。構築前の移行期は `local-private/` へ一時退避） | 認証済みエージェント（`allowed_roles` / `allowed_apps` の範囲のみ。OpenClaw パワーアップモード〔Featherless AI バックエンド〕への送信可） |
-| **`local_only`** | **クレデンシャル・接続秘匿情報専用**（API キー・パスワード・秘密鍵・AWS トークン・VPN 詳細・実 LAN IP 等。外部送信厳禁） | `.env` / `local-private/`（`.gitignore` 除外）のみ | **OpenClaw（ローカル / LM Studio）のみ** |
+| **`private_cloud`** | 個人専用の共通メモリ・進行中プロジェクト・非公開 Artifacts・**無検閲／極秘相談（クレデンシャル除く）** | **AWS 個人専用クラウド**（認証付き DynamoDB + 独立 PWA 群） | 認証済みエージェント（`allowed_roles` / `allowed_apps` の範囲のみ。OpenClaw パワーアップモード〔Featherless AI バックエンド〕への送信可） |
+
+- **クレデンシャル管理の委譲（`agent-hub` 非管理）**: API キー・パスワード・秘密鍵・AWS トークン・VPN 詳細・実 LAN IP 等のクレデンシャル／接続秘匿情報は、各エージェント環境（Meta Muse / OpenClaw それぞれの独自機構、および CLI 実行時の環境変数等）で個別に管理し、`agent-hub`（GitHub / AWS DynamoDB / ローカル共有ディレクトリ）では管理・共有しない。
 
 > [!WARNING]
-> **書き込み前の必須確認**
-> 本リポジトリは設計・ルール・コード管理用のパブリックリポジトリとして維持するため、個人情報・認証情報・VPN 設定詳細・機器型番・LAN 内 IP・`private_cloud` / `local_only` データを Git 追跡対象へ書き込んではならない。
-> 個人データや共通メモリは **AWS 個人専用クラウド**（構築前は `local-private/` へ一時退避）、外部クラウド送信不可の機密は **`local-private/`** へ隔離すること。
+> **書き込み・送信前の必須確認**
+> 本リポジトリは設計・ルール・コード管理用のパブリックリポジトリとして維持するため、個人情報・クレデンシャル・VPN 設定詳細・機器型番・LAN 内 IP・`private_cloud` データを Git 追跡対象へ書き込んではならない。
+> また、クレデンシャルや接続秘匿情報は AWS DynamoDB・Featherless AI・Muse メールへ送信せず、エージェント間のプロンプトや引数でも受け渡してはならない。
 
 ## 3. 3エージェントと3ロールの役割早見表
 
@@ -28,7 +29,7 @@
 | エージェント | 担当ロール | 主担当・ポジション | 実行環境・バックエンド |
 | :--- | :--- | :--- | :--- |
 | **Meta Muse** | `secretary` | 個人秘書①・スマホ窓口・日常管理・外部サービス操作（外部からは Muse メール経由） | スマホアプリ（OpenClaw） |
-| **OpenClaw（ローカル）** | `secretary` / `uncensored` | 個人秘書②・無検閲の統合窓口・`local_only` 処理（同一 Identity/Soul で 2 モード切替） | Windows デスクトップ（OpenClaw CLI）<br>・通常：**LM Studio**（直叩きなし）<br>・パワーアップ：**Featherless AI**（クレデンシャル〔`local_only`〕送信禁止） |
+| **OpenClaw（ローカル）** | `secretary` / `uncensored` | 個人秘書②・無検閲の統合窓口・完全ローカル推論（同一 Identity/Soul で 2 モード切替） | Windows デスクトップ（OpenClaw CLI）<br>・通常：**LM Studio**（外部クラウド送信なし・直叩きなし）<br>・パワーアップ：**Featherless AI**（クレデンシャル送信禁止） |
 | **Antigravity** | `coding` | コーディング・AWS 基盤（CDK TypeScript / Lambda Python）開発・独立 PWA 開発・API 経由の Artifacts/Memory 管理ハブ | Linux 等ワークスペース |
 
 ## 4. タスク移譲とエージェント連携マップ（同期ファースト）
@@ -36,15 +37,15 @@
 タスクの移譲は **「その場で同期的に処理してもらう（同期ファースト）」** ことを基本とし、同期できない境界のみ非同期手段（Muse メール／アイデアメモ用 Artifact PWA `/apps/ideas/`）を使用します。
 
 ### 4.1 移譲優先順位（ルーティング基準）
-1. **機密性・外部送信可否（最優先）**
-   - クレデンシャル・自宅ネットワーク設定等（`local_only`） → **OpenClaw（ローカル / LM Studio）に固定**
-   - 個人専用の共通メモリ・非公開プロジェクト・極秘相談（`private_cloud`） → **AWS クラウド正本**で管理（GitHub 公開禁止・クレデンシャル以外は Featherless AI 送信可）
+1. **機密・プライバシー境界の確認（最優先）**
+   - クレデンシャル・接続秘匿情報は各環境のネイティブ管理に委譲し、エージェント間で受け渡さない。
+   - 個人専用の共通メモリ・非公開プロジェクト・極秘相談（`private_cloud`）は **AWS クラウド正本**で管理する（GitHub 公開禁止・クレデンシャル以外は Featherless AI 送信可）。外部クラウド推論へ一切出したくない完全ローカル推論が必要な場合は **OpenClaw（ローカル / LM Studio）** で処理する。
 2. **コード実行・開発・ファイル/CLI 操作の要否（`coding`）**
    - ステートレス／自己完結タスク（新規 Artifact PWA 作成・単発スクリプト・調査） → **Antigravity（同期 CLI）**
    - 端末ローカルに開いている進行中プロジェクトの改修 → **同期呼び出し不可**のため **アイデアメモ用 Artifact PWA（`/apps/ideas/`）** に記録し、人間がローカル端末で指示
 3. **無検閲・表現制約の緩和要否（`uncensored`）**
    - 窓口は **OpenClaw（ローカル・同期 CLI）** に一本化（Antigravity 等から Featherless AI を直接呼ばない）
-   - ローカルモデルの性能を超える長文・複雑な推論・高品質な創作は、同一 Identity / Soul の **パワーアップモード（Featherless AI バックエンド）** で処理（クレデンシャル〔`local_only`〕送信禁止・クレデンシャルを扱ったセッションからの途中切替禁止。クレデンシャルを含まない通常会話なら途中切替可）
+   - ローカルモデルの性能を超える長文・複雑な推論・高品質な創作は、同一 Identity / Soul の **パワーアップモード（Featherless AI バックエンド）** で処理（クレデンシャル送信禁止・クレデンシャルを扱ったセッションからの途中切替禁止。クレデンシャルを含まない通常会話なら途中切替可）
 4. **日常の窓口・外部サービス操作（`secretary`）**
    - スケジュール・メール・SNS 等と連携した自律タスクや最初の相談窓口 → **Meta Muse**（他エージェントからの依頼は **Muse メール経由**）
 
@@ -52,10 +53,10 @@
 
 | 宛先（ロール） | 呼び出し方式 | 同期不可の境界・制約 | 受け渡し経路 |
 | :--- | :--- | :--- | :--- |
-| **OpenClaw（ローカル）**（`secretary`② / `uncensored`） | 同期 CLI 呼出（通常：LM Studio・直叩きなし / パワーアップ：Featherless AI） | Windows オフライン / 到達経路未確立時 / スマホ起点時（※コマンド・切替仕様・到達経路は未確認） | OpenClaw CLI 経由でその場実行（パワーアップ時はクレデンシャル〔`local_only`〕禁止） |
+| **OpenClaw（ローカル）**（`secretary`② / `uncensored`） | 同期 CLI 呼出（通常：LM Studio・直叩きなし / パワーアップ：Featherless AI） | Windows オフライン / 到達経路未確立時 / スマホ起点時（※コマンド・切替仕様・到達経路は未確認） | OpenClaw CLI 経由でその場実行（クレデンシャル受け渡し・パワーアップ送信禁止） |
 | **Antigravity**（`coding`・パターン① ステートレス） | 同期 CLI 呼出 | 呼び出し元から CLI 未到達時（※実機コマンド・到達経路は未確認） | CLI 経由でその場実行 |
 | **Antigravity**（`coding`・パターン② ローカル依存） | **同期不可** | **ローカル作業ツリー・IDE 状態・ネイティブ記憶に依存** | **`/apps/ideas/`（`/agent/apps/ideas/records` 等）** に記録しローカルで実行 |
-| **Meta Muse**（`secretary`①） | **非同期のみ** | **外部からの API 起動手段なし** | **Muse メール経由**（`local_only`・認証情報禁止） |
+| **Meta Muse**（`secretary`①） | **非同期のみ** | **外部からの API 起動手段なし** | **Muse メール経由**（認証情報・クレデンシャル記載禁止） |
 
 ## 5. Artifacts / Memory 共通規約（2軸構成）
 
@@ -69,5 +70,5 @@
   - **プロジェクト固有のコーディング記憶は Antigravity ネイティブの仕組みへ委譲** し、`agent-hub` の `coding` メモリにはプロジェクト横断の最小限の方針のみを置く。
   - REST API は `POST`（新規作成）と `PUT`（`expected_version` 指定更新）に分離し、更新時は `TransactWriteItems` で旧版を `VER#<6桁ゼロ埋め>`（**TTL 約 3 ヶ月〔90日〕** で自動整理）へ退避して管理画面 PWA から非破壊ロールバック可能とする。
 - **必須メタデータ（YAML frontmatter / DynamoDB 属性共通）**:
-  - `id`, `type` (`artifact` / `memory`), `title`, `author_agent`, `status`, `sensitivity` (`public` / `private_cloud` / `local_only`), `role_scopes`（必須）, `tier` (`memory` 任意), `version` (`memory` 推奨), `artifact_kind` (`artifact` 推奨), `app_slug` (`pwa` 時), `related_ids`, `tags`, `created_at`, `updated_at`
-- **転記禁止**: `local_only`（クレデンシャル等）の内容を GitHub・AWS・Featherless AI・Muse メールへ転記・送信しない。また `private_cloud` の内容を GitHub パブリックリポジトリへ転記しない。
+  - `id`, `type` (`artifact` / `memory`), `title`, `author_agent`, `status`, `sensitivity` (`public` / `private_cloud`), `role_scopes`（必須）, `tier` (`memory` 任意), `version` (`memory` 推奨), `artifact_kind` (`artifact` 推奨), `app_slug` (`pwa` 時), `related_ids`, `tags`, `created_at`, `updated_at`
+- **転記禁止**: クレデンシャル・接続秘匿情報を GitHub・AWS・Featherless AI・Muse メールへ転記・送信しない（エージェント間でも受け渡さない）。また `private_cloud` の内容を GitHub パブリックリポジトリへ転記しない。

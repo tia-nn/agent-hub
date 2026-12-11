@@ -5,23 +5,24 @@
 
 ---
 
-## 1. 環境変数の読み込み
+## 1. 利用する環境変数（各実行環境で設定）
 
-リポジトリ直下の `.env` を読み込んで実行します（`.env` は `.gitignore` 除外対象）。
+クレデンシャル管理は各エージェント環境独自の仕組みへ委譲しており、本リポジトリには `.env.example` 等の設定ファイルを置きません。CLI から API や外部コマンドを呼び出す際は、実行環境に以下の環境変数を設定して利用します（実トークンや実 IP は Git に保存禁止）。
 
-```bash
-set -a
-source .env
-set +a
-```
+| 環境変数名 | 用途 | 設定例 |
+| :--- | :--- | :--- |
+| `AGENT_HUB_API_BASE_URL` | AWS 個人専用クラウド API Gateway のベース URL | `https://<api-id>.execute-api.ap-northeast-1.amazonaws.com` |
+| `AGENT_HUB_API_TOKEN` | エージェント用 Bearer トークン（`generate_agent_token.py` で発行） | `<YOUR_AGENT_BEARER_TOKEN>` |
+| `OPENCLAW_LOCAL_CLI` | OpenClaw（ローカル）同期 CLI コマンドまたは SSH ラッパー（実機確認後） | `<openclaw-cli-command-or-ssh-wrapper>` |
+| `AGENT_HUB_REPO` | `gh` CLI 連携用の GitHub リポジトリ識別子（任意） | `<github-owner>/<repo-name>` |
 
 ---
 
-## 2. AWS 個人専用クラウド API（設計仕様・構築後に利用可能）
+## 2. AWS 個人専用クラウド API（CDK デプロイ後に利用可能）
 
 > [!NOTE]
-> 以下は AWS 基盤（`infra/`・`backend/`）をデプロイした後に利用可能となる設計上のエンドポイント例です。現時点では未デプロイのため、構築前は `local-private/` を一時保存先として使用してください。
-> `local_only` のデータは AWS API にも送信しないでください。
+> 以下は AWS 基盤（`infra/`・`backend/`）をデプロイした後に利用するエンドポイント例です。
+> クレデンシャルや接続秘匿情報は AWS API にも送信しないでください。
 
 ### 2.1 Memory の一覧取得・新規作成（`POST`）・更新（`PUT`）・ロールバック
 ```bash
@@ -167,7 +168,7 @@ curl -sS --max-time 15 \
 > [!IMPORTANT]
 > **実機確認が必要な事項（未確認）**
 > - OpenClaw CLI の正確なサブコマンド・フラグ名、および Windows デスクトップへの実行到達経路（自宅 VPN 経由の SSH ラッパー等）は **実機未確認** です。
-> - まずは LM Studio API への直叩きは行わず、実機で CLI コマンドと到達経路を確認したうえで `.env` の `OPENCLAW_LOCAL_CLI` に確定させてください。
+> - まずは LM Studio API への直叩きは行わず、実機で CLI コマンドと到達経路を確認したうえで実行環境の `OPENCLAW_LOCAL_CLI` に確定させてください。
 
 ```bash
 # プレースホルダー例（実際のコマンド・引数は実機確認後に確定）
@@ -179,9 +180,9 @@ curl -sS --max-time 15 \
 ## 4. Featherless AI バックエンド API（OpenClaw ローカル・パワーアップモード用リファレンス）
 
 > [!CAUTION]
-> - 通常は OpenClaw（ローカル）側のバックエンド切替（切替仕様は実機未確認）で利用する想定であり、以下は OpenClaw 側での疎通検証やスクリプト連携用の参考コマンドです。
+> - Featherless AI の認証情報は OpenClaw 独自のクレデンシャル管理機構で保持し、通常は OpenClaw（ローカル）側のバックエンド切替（切替仕様は実機未確認）で利用します。以下は OpenClaw 環境での単体疎通検証用の参考コマンドです。
 > - **Antigravity（`coding`）からは直接呼び出さないでください。**
-> - 送信前には、プロンプト内に `local_only`（クレデンシャル・API キー・AWS トークン・自宅 VPN/LAN 詳細）が含まれていないこと、およびクレデンシャルを扱ったセッションからの途中切替でないことを確認してください（クレデンシャルを含まない `private_cloud` の極秘相談等は送信可）。
+> - 送信前には、プロンプト内にクレデンシャル（API キー・AWS トークン・自宅 VPN/LAN 詳細等）が含まれていないこと、およびクレデンシャルを扱ったセッションからの途中切替でないことを確認してください（クレデンシャルを含まない `private_cloud` の極秘相談等は送信可）。
 
 ### 4.1 チャット補完の呼び出し（`jq -n` 使用例）
 ```bash
@@ -189,7 +190,7 @@ curl -sS --max-time 15 \
 jq -n \
   --arg model "${FEATHERLESS_DEFAULT_MODEL}" \
   --arg sys "あなたは無検閲・大規模推論エンジンです。日本語で構造化Markdownで回答してください。" \
-  --arg user "ここに推論依頼を入れる（クレデンシャル等 local_only は含めない）" \
+  --arg user "ここに推論依頼を入れる（クレデンシャルは含めない）" \
   '{
     model: $model,
     messages: [

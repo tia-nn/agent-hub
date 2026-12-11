@@ -30,7 +30,7 @@ Lambda は **Python 標準ライブラリ ＋ 組み込み `boto3` のみ**（�
 
 ### 実装内容
 - `backend/src/authorizer.py`：`/agent/*` 用 Lambda Authorizer。`Authorization: Bearer <token>` の SHA-256 ハッシュを SSM Parameter Store（`SecureString`）と照合し、`allowed_roles` / `allowed_apps` をリクエストコンテキストに付与（コンテナ内キャッシュで KMS 呼び出しを最小化）。
-- `backend/src/common/`：DynamoDB ヘルパー、共通バリデーション（**`sensitivity: local_only` の明示的拒否（`400 Bad Request`）**、必須メタデータ検証）、ロール可視性チェック、レスポンス整形。
+- `backend/src/common/`：DynamoDB ヘルパー、共通バリデーション（`sensitivity` を `public` / `private_cloud` のみに制限し不正値を `400 Bad Request` で拒否、必須メタデータ検証）、ロール可視性チェック、レスポンス整形。
 - `backend/src/handlers/memories.py`：
   - `GET /agent/memories`、`GET /web/memories`（GSI1 取得 ＋ ロールフィルタ）
   - `POST /agent/memories`、`POST /web/memories`（`version = 1` 自動採番、`attribute_not_exists(PK)` 条件）
@@ -44,7 +44,7 @@ Lambda は **Python 標準ライブラリ ＋ 組み込み `boto3` のみ**（�
 ### 完了条件（検証ゲート）
 - [x] Memory / Artifact / AppRecords の全 CRUD が単体テストで通ること。
 - [x] 楽観ロック競合（`409`）、`VER#` 退避＆非破壊ロールバックがテストで通ること。
-- [x] 他ロール遮断（`403`）、`allowed_apps` 遮断（`403`）、`local_only` 拒否（`400`）がテストで通ること。
+- [x] 他ロール遮断（`403`）、`allowed_apps` 遮断（`403`）、不正 `sensitivity` 拒否（`400`）がテストで通ること。
 
 ---
 
@@ -112,13 +112,13 @@ Lambda は **Python 標準ライブラリ ＋ 組み込み `boto3` のみ**（�
 1. AWS CLI 導入・認証設定、AWS Budgets アラート設定（月額 \$1〜\$5 推奨）、`npx cdk bootstrap` 実行。
 2. `npx cdk deploy` を実行し、出力から CloudFront URL・API Gateway URL・Cognito User Pool ID を確認。
 3. 管理者コマンドで自分専用 Cognito ユーザー（1 アカウントのみ）を作成し、初回パスワード・TOTP MFA を設定。
-4. SSM Parameter Store（Standard `SecureString`）へ `coding` 等ロール別のエージェントトークンハッシュを登録し、ローカル `.env` に `AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` を設定。
+4. SSM Parameter Store（Standard `SecureString`）へ `coding` 等ロール別のエージェントトークンハッシュを登録し、各エージェント環境（または CLI 実行環境）に `AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` を設定。
 5. 初期 Artifact として `/apps/hub/` と `/apps/ideas/` のメタデータを登録。
 
 ### 完了条件（検証ゲート）
 - [ ] PC / Android Chrome で PKCE + TOTP ログイン、独立 PWA インストール、CSP エラー 0 件を確認すること。
 - [ ] 管理画面 `/apps/hub/` で Memory 更新 → 履歴確認 → 非破壊ロールバック、`/apps/ideas/` でメモ CRUD が動作すること。
-- [ ] `curl` + `jq` で [API・CLI 呼び出しリファレンス](../.agents/skills/multi-agent-hub/references/api-patterns.md) の呼び出しが通り、ロール越境（`403`）・楽観ロック競合（`409`）・`local_only`（`400`）が正しく拒否されること。
+- [ ] `curl` + `jq` で [API・CLI 呼び出しリファレンス](../.agents/skills/multi-agent-hub/references/api-patterns.md) の呼び出しが通り、ロール越境（`403`）・楽観ロック競合（`409`）・不正 `sensitivity`（`400`）が正しく拒否されること。
 
 ---
 
@@ -130,7 +130,7 @@ Lambda は **Python 標準ライブラリ ＋ 組み込み `boto3` のみ**（�
 
 ### 完了条件（検証ゲート）
 - [ ] 実構成とドキュメントの齟齬がないこと。
-- [ ] `.env` や `local-private/` 等の機密情報がステージ対象に含まれていないこと。
+- [ ] 秘密鍵や認証情報等の機密ファイルがステージ対象に含まれていないこと。
 
 ---
 

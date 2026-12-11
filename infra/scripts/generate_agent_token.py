@@ -52,7 +52,7 @@ def main() -> int:
         "allowed_apps": apps,
     }
 
-    print("=== 発行された平文トークン（.env の AGENT_HUB_API_TOKEN に設定・Git 保存厳禁） ===")
+    print("=== 発行された平文トークン（各エージェント環境の AGENT_HUB_API_TOKEN 等に設定・Git 保存厳禁） ===")
     print(token)
     print()
     print("=== SSM Parameter Store (/agent-hub/agent-tokens) の tokens 配列へ追加する JSON ===")

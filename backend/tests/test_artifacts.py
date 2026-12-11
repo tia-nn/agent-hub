@@ -90,7 +90,7 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertEqual(body_put["item"]["created_at"], created_at)
         self.assertEqual(body_put["item"]["title"], "管理画面 PWA（更新）")
 
-    def test_role_visibility_and_local_only_rejection(self) -> None:
+    def test_role_visibility_and_invalid_sensitivity_rejection(self) -> None:
         self._call(
             make_web_event(
                 "POST",
@@ -121,20 +121,21 @@ class ArtifactApiTests(unittest.TestCase):
         )
         self.assertEqual(code_get, 403)
 
-        # local_only は 400
-        code_local, _ = self._call(
+        # public / private_cloud 以外の不正な sensitivity は 400
+        code_invalid, _ = self._call(
             make_agent_event(
                 "POST",
                 "/agent/artifacts",
                 {
-                    "id": "art-local",
-                    "title": "VPN設定",
+                    "id": "art-invalid",
+                    "title": "不正な機密レベル",
                     "author_agent": "antigravity",
-                    "sensitivity": "local_only",
+                    "role_scopes": ["coding"],
+                    "sensitivity": "invalid_level",
                 },
             )
         )
-        self.assertEqual(code_local, 400)
+        self.assertEqual(code_invalid, 400)
 
 
 if __name__ == "__main__":

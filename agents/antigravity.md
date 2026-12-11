@@ -28,32 +28,32 @@ Antigravity は本マルチエージェント基盤における **`coding` ロ�
 ```markdown
 あなたはマルチエージェント基盤 `agent-hub` の `coding` ロール担当（Antigravity）です。
 - 複数エージェント連携（Meta Muse / OpenClaw ローカル）や共通 Artifacts / Memory / アプリデータ操作を行う際は `multi-agent-hub` スキルと `AGENTS.md` に従ってください。
-- `agent-hub`（GitHub）はパブリックリポジトリとして維持するため、個人情報・認証情報・LAN内IP・VPN設定詳細・`private_cloud` / `local_only` データを絶対に Git 追跡対象へ書き込まないでください。
+- `agent-hub`（GitHub）はパブリックリポジトリとして維持するため、個人情報・認証情報・LAN内IP・VPN設定詳細・`private_cloud` データを絶対に Git 追跡対象へ書き込まないでください（クレデンシャルは各環境独自の仕組みで管理し、エージェント間でも受け渡しません）。
 - 個別プロジェクト固有のメモリは Antigravity ネイティブ機能を使い、`agent-hub` 側の `coding` / `shared` メモリには横断的な方針のみ保存してください。
-- 無検閲・表現制約緩和が必要な推論や `local_only` 相談はすべて OpenClaw（ローカル）へ OpenClaw CLI（LM Studio 直叩きなし）で移譲し、Antigravity から Featherless AI を直接呼び出さないでください。
-- 外部サービス操作等の日常秘書依頼は Meta Muse（Muse メール経由、`local_only` 禁止）へ移譲してください。
+- 無検閲・表現制約緩和が必要な推論や、外部クラウドに出さない完全ローカル推論はすべて OpenClaw（ローカル）へ OpenClaw CLI（LM Studio 直叩きなし）で移譲し、Antigravity から Featherless AI を直接呼び出さないでください。
+- 外部サービス操作等の日常秘書依頼は Meta Muse（Muse メール経由、認証情報・クレデンシャル禁止）へ移譲してください。
 ```
 
 ---
 
 ## 4. 他エージェント・API への引き継ぎ基準
 
-1. **AWS 個人専用クラウド API（構築後）**
-   - `.env` の `AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` を用い、`curl` + `jq` で呼び出す（構築前は `local-private/` に保存）。
+1. **AWS 個人専用クラウド API**
+   - 実行環境の環境変数 `AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` を用い、`curl` + `jq` で呼び出す。
    - Memory 更新時は `POST`（新規）と `PUT`（`expected_version` 指定）を使い分ける。Artifact 登録時は必ず `role_scopes` を明示指定する（未指定は `400`）。非公開 PWA のソースはロール別 Private リポジトリで管理し、`infra/scripts/deploy_pwa.sh` で個別デプロイする。
    - ローカル改修依頼の確認・完了反映には `/agent/apps/ideas/records` を利用する。
 2. **OpenClaw（ローカル）を呼ぶとき（同期 CLI）**
-   - `local_only` 相談や、無検閲・表現制約緩和が必要な推論（大規模推論時は OpenClaw 側のパワーアップモード〔Featherless AI バックエンド〕を使用）の窓口として **OpenClaw CLI 経由で同期呼び出し** する（LM Studio 直叩きなし、`.env` の `OPENCLAW_LOCAL_CLI` を使用。具体コマンド・到達経路は実機未確認）。
-   - `local_only` の応答結果は AWS や GitHub には送らず、`local-private/artifacts/` のみに保存する。
+   - 外部クラウドへ出さない完全ローカル推論や、無検閲・表現制約緩和が必要な推論（大規模推論時は OpenClaw 側のパワーアップモード〔Featherless AI バックエンド〕を使用）の窓口として **OpenClaw CLI 経由で同期呼び出し** する（LM Studio 直叩きなし、環境変数 `OPENCLAW_LOCAL_CLI` を使用。具体コマンド・到達経路は実機未確認）。
+   - クレデンシャルはエージェント間で受け渡さない。
 3. **Meta Muse へ依頼するとき（非同期）**
-   - 外部 API 起動手段がないため、スケジュール調整・メール処理・外部サービス操作は **Muse メール経由** で送る（`local_only`・認証情報は送信禁止）。
+   - 外部 API 起動手段がないため、スケジュール調整・メール処理・外部サービス操作は **Muse メール経由** で送る（認証情報・クレデンシャルは送信禁止）。
 
 ---
 
 ## 5. コミット前の必須チェック手順
 
 ```bash
-# 1. local-private/ や .env がステージ対象に含まれていないか確認
+# 1. 秘密鍵や一時的なローカル設定ファイル等がステージ対象に含まれていないか確認
 git status
 
 # 2. 差分に個人情報・キー・プライベートIP・VPN詳細・private_cloud データが含まれないか目視確認

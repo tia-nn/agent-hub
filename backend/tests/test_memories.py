@@ -129,7 +129,7 @@ class MemoryApiTests(unittest.TestCase):
         self.assertEqual(code_vers2, 200)
         self.assertEqual([v["version"] for v in body_vers2["items"]], [2, 1])
 
-    def test_role_isolation_and_local_only_rejection(self) -> None:
+    def test_role_isolation_and_invalid_sensitivity_rejection(self) -> None:
         # secretary 専用メモリと shared メモリを作成
         self._call(
             make_agent_event(
@@ -207,22 +207,22 @@ class MemoryApiTests(unittest.TestCase):
         )
         self.assertEqual(code_post_forbidden, 403)
 
-        # sensitivity: local_only は 400 拒否
-        code_local, body_local = self._call(
+        # public / private_cloud 以外の不正な sensitivity は 400 拒否
+        code_invalid, body_invalid = self._call(
             make_agent_event(
                 "POST",
                 "/agent/memories",
                 {
-                    "id": "mem-secret-key",
-                    "title": "APIキー",
+                    "id": "mem-invalid-sens",
+                    "title": "不正な機密レベル",
                     "author_agent": "antigravity",
-                    "sensitivity": "local_only",
+                    "sensitivity": "invalid_level",
                     "role_scopes": ["coding"],
                 },
             )
         )
-        self.assertEqual(code_local, 400)
-        self.assertIn("local_only", body_local["error"]["message"])
+        self.assertEqual(code_invalid, 400)
+        self.assertIn("sensitivity", body_invalid["error"]["message"])
 
     def test_unauthenticated_requests_rejected_401(self) -> None:
         code, _ = self._call(make_web_event("GET", "/web/memories", sub=None))

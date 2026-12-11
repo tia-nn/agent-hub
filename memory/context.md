@@ -17,13 +17,13 @@ updated_at: 2026-12-09T21:05:00+09:00
 
 > [!CAUTION]
 > 本ファイルは GitHub パブリックリポジトリに置く「公開・汎用の基本方針」です。
-> 個人の共通メモリ・実データ（予定・連絡先・進行中の個別案件・ロール別記憶等）は **AWS 個人専用クラウド（DynamoDB：構築予定）** で管理し、AWS 構築前は `local-private/` へ退避してください。
-> 実名・認証情報・自宅IP・VPN設定詳細・機器型番は絶対に GitHub へ書かず、クレデンシャル等（`local_only`）は `.env` / `local-private/` のみに隔離してください。
+> 個人の共通メモリ・実データ（予定・連絡先・進行中の個別案件・ロール別記憶等）は **AWS 個人専用クラウド（DynamoDB）** で管理してください。
+> 実名・認証情報・自宅IP・VPN設定詳細・機器型番は絶対に GitHub へ書かず、クレデンシャル等は各エージェント環境独自の仕組みに委譲して `agent-hub` には保存しないでください。
 
 ## 現在の運用体制（3ロール × 3エージェント）
 - **`secretary`（秘書ロール）**: **Meta Muse**（個人秘書①・外部サービス連携・Muse メール窓口） / **OpenClaw（ローカル）**（個人秘書②・LM Studio バックエンド・同期 CLI）。※秘書・無検閲ロールのシステムプロンプトは OpenClaw の Identity / Soul に委譲。
 - **`coding`（コーディングロール）**: **Antigravity**（ステートレス作業は同期 CLI、ローカルプロジェクト改修は `/apps/ideas/` 経由で人間・ローカルが実行。個別プロジェクト記憶は Antigravity ネイティブ機能へ委譲）
-- **`uncensored`（無検閲ロール）**: **OpenClaw（ローカル）**（統合窓口・同期 CLI）。通常は **LM Studio**（直叩きなし）、大規模推論時は同一 Identity / Soul のパワーアップモード（**Featherless AI** バックエンド、クレデンシャル〔`local_only`〕送信禁止）で処理
+- **`uncensored`（無検閲ロール）**: **OpenClaw（ローカル）**（統合窓口・同期 CLI）。通常は **LM Studio**（外部クラウド送信なし・直叩きなし）、大規模推論時は同一 Identity / Soul のパワーアップモード（**Featherless AI** バックエンド、クレデンシャル送信禁止）で処理
 
 ## 進行中の共通目標
 - AWS 完結の個人専用基盤（AWS CDK TypeScript + Lambda Python + API Gateway + DynamoDB + S3/CloudFront 独立 PWA 群 + Cognito）の構築

@@ -1,10 +1,6 @@
-# ローカル秘匿領域（クレデンシャル等 local_only・AWS 構築前の一時退避置き場）
-local-private/
-
-# 環境変数・秘密鍵・認証情報
+# 環境変数・秘密鍵・認証情報（万一ローカルに置かれた場合の誤コミット防止）
 .env
 .env.*
-!.env.example
 *.pem
 *.key
 *.secret
