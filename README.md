@@ -2,7 +2,7 @@
 
 複数の AI エージェント（**Antigravity** / **Meta Muse** / **OpenClaw（ローカル）**）を **3つのロール（`secretary` / `coding` / `uncensored`）** に分け、**同期ファースト**の連携と **2軸（Artifacts / Memory）** の管理を行う基盤リポジトリです。
 
-共通 MCP サーバーの新設は行わず、**AWS 上の個人専用 REST API（API Gateway + Lambda Python + DynamoDB：構築予定）** と各環境で利用可能な既存 CLI（`git`, `gh`, `curl`, `cdk`, OpenClaw CLI 等）・OpenAI 互換 API・既存コネクター/MCP を組み合わせて運用します。
+共通 MCP サーバーの新設は行わず、**AWS 上の個人専用 REST API（API Gateway + Lambda Python + DynamoDB：構築・デプロイ済み、実運用中）** と各環境で利用可能な既存 CLI（`git`, `gh`, `curl`, `cdk`, OpenClaw CLI 等）・OpenAI 互換 API・既存コネクター/MCP を組み合わせて運用します。
 
 > [!CAUTION]
 > **パブリックリポジトリ運用の絶対ルール（2層分離とクレデンシャル非管理）**

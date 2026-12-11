@@ -121,6 +121,9 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 | **ブラウザ向け** | Cognito JWT（個人専用ユーザーは全アプリ `*` 許可） | `GET /web/apps/{slug}/records`<br>`GET / PUT / DELETE /web/apps/{slug}/records/{key}` |
 | **エージェント向け** | Bearer トークン + Lambda Authorizer（**`allowed_apps`** に `{slug}` が含まれる場合のみ許可、権限外は `403`） | `GET /agent/apps/{slug}/records`<br>`GET / PUT / DELETE /agent/apps/{slug}/records/{key}` |
 
+> [!WARNING]
+> レコード API には現時点で楽観ロック（`expected_version`）がなく、`PUT` は無条件上書きです。ブラウザ側の更新とエージェント側の更新が重なると後勝ちで消える可能性があるため、大きなデータは `meta` + チャンク分割（例: `items-000`…）で競合範囲を小さくし、更新直前に読み直す運用を推奨します。版管理の追加は今後の検討事項です。
+
 - `key` は先頭英数字・以降英数字/`._-` の 1〜128 文字。
 - ペイロードサイズ上限は UTF-8 で **300KB（`MAX_BODY_BYTES`）** です。
 - `PK` / `SK` / `GSI1*` / `app_slug` / `key` / `created_at` / `updated_at` はシステム予約キーとして自動管理されます。
