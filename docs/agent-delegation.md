@@ -10,13 +10,13 @@
 
 | エージェント | 担当ロール | 識別子（`author_agent`） | 主担当・強み | やらないこと（他ロールへ移譲） | 実行環境・バックエンド |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Antigravity** | `coding` | `antigravity` | コーディング、AWS 基盤（CDK TypeScript / Lambda Python）開発・デプロイ、独立 PWA 開発、テスト、CLI 実行、API 経由の Artifacts/Memory 管理 | 日常の外部サービス操作（Gmail 等）、無検閲・表現制約緩和が要る推論（Featherless AI 直叩きも含め禁止）、スマホ起点の即時窓口 | Linux 等ワークスペース（`git`, `gh`, `cdk`, `curl`, SKILL） |
-| **Meta Muse** | `secretary` | `meta-muse` | 個人秘書①・スマホ窓口・日常管理・外部サービス操作（スケジュール・メール・SNS 等）・情報収集 | ローカルコード編集、認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論 | スマホアプリ（OpenClaw）＋ 外部からは **Muse メール経由** |
+| **Antigravity** | `coding` | `antigravity` | コーディング、AWS 基盤（CDK TypeScript / Lambda Python）開発・デプロイ、独立 PWA 開発、テスト、CLI 実行、API 経由の Artifacts/Memory 管理 | 日常の外部サービス操作（Gmail 等）、無検閲・表現制約緩和が要る推論（Featherless AI 直叩きも含め禁止）、スマホ起点の即時窓口 | ・クラウド API（ステートレス）<br>・ローカルワークスペース（Antigravity 2.0：`git`, `gh`, `cdk`, `curl`, SKILL） |
+| **Meta Muse** | `secretary` | `meta-muse` | 個人秘書①・スマホ窓口・日常管理・外部サービス操作（スケジュール・メール・SNS 等）・情報収集 | ローカルコード編集、認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論 | スマホアプリ（Meta Muse）＋ 外部からは **Muse メール経由** |
 | **OpenClaw（ローカル）** | `secretary` / `uncensored` | `openclaw-local` | 個人秘書②・無検閲ロールの統合窓口・外部クラウドに出さない完全ローカル推論・大規模推論（パワーアップモード） | リポジトリ全体の大規模コード変更（`coding` へ移譲）、クレデンシャル・接続秘匿情報の外部／Featherless バックエンド送信 | Windows デスクトップ（OpenClaw CLI）<br>・通常：**LM Studio**（API 直叩きなし）<br>・パワーアップ：**Featherless AI** |
 
 > [!NOTE]
 > **システムプロンプト（Identity / Soul）の委譲と Featherless AI の位置づけ**
-> - `secretary` および `uncensored` ロールのペルソナ・システムプロンプトは **OpenClaw 側の Identity / Soul** に委譲しており、`agent-hub` 側では定義しません。
+> - `secretary` および `uncensored` ロールのペルソナ・システムプロンプトは **各エージェント側（Meta Muse / OpenClaw ローカル）の Identity / Soul** に委譲しており、`agent-hub` 側では定義しません。
 > - **Featherless AI は独立エージェントではなく、OpenClaw（ローカル）のパワーアップ用クラウドバックエンド（同一 Identity / Soul）** として位置づけます。Antigravity から Featherless AI を直接呼び出すことは禁止し、`uncensored` の窓口を OpenClaw（ローカル）へ一本化します。
 
 ---

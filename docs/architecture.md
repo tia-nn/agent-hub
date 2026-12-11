@@ -19,7 +19,7 @@
   - `secretary`（秘書）: Meta Muse（スマホ窓口・日常管理）、OpenClaw ローカル（個人秘書②）
   - `coding`（コーディング・技術タスク）: Antigravity
   - `uncensored`（無検閲）: OpenClaw ローカル（通常モード：**LM Studio** 等ローカル LLM バックエンド / パワーアップモード：**Featherless AI** クラウド大規模バックエンド）
-  - ※秘書・無検閲ロールのシステムプロンプト／ペルソナは **OpenClaw 側の Identity / Soul** に委譲し、`agent-hub` 側では定義しません。通常モードのローカル LLM への **LM Studio API 直叩きはまずは行わず、すべて OpenClaw CLI 経由** で呼び出します。
+  - ※秘書・無検閲ロールのシステムプロンプト／ペルソナは **各エージェント側（Meta Muse / OpenClaw ローカル）の Identity / Soul** に委譲し、`agent-hub` 側では定義しません。通常モードのローカル LLM への **LM Studio API 直叩きはまずは行わず、すべて OpenClaw CLI 経由** で呼び出します。
   - ※**Featherless AI は独立エージェントではなく OpenClaw（ローカル）のパワーアップ用バックエンド（同一 Identity / Soul）** として位置づけ、Antigravity（`coding`）からは直接呼び出しません（`uncensored` ロールの窓口を OpenClaw に一本化）。
 - **2つの軸（同期ファースト前提のシンプル構成）**:
   - **Artifacts**: **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離構成。`agent-hub` 管理画面自体も 1 つの Artifact PWA `/apps/hub/`〔Artifacts / Memory の **2タブ構成**〕として提供、外出先思いつきやローカル作業依頼を溜める **アイデアメモ用 Artifact PWA〔例：`/apps/ideas/`〕** も独立 PWA として運用）＋ 必要に応じて Markdown 成果物
@@ -35,7 +35,7 @@ flowchart TB
     User["ユーザー（Android / PC ブラウザ・各独立 PWA）"]
 
     subgraph Mobile["モバイル環境"]
-        Muse["Meta Muse（OpenClaw・秘書ロール①・スマホアプリ）"]
+        Muse["Meta Muse（秘書ロール①・スマホアプリ）"]
         MuseMail["Muse メール（Meta Muse への非同期依頼窓口）"]
     end
 
@@ -92,8 +92,8 @@ flowchart TB
 
 | エージェント | 担当ロール | 位置づけ | 強み・担当領域 | やらないこと（移譲すべき作業） | 実行環境・接続手段 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Antigravity** | `coding` | 開発・自動化・ハブ役 | コーディング、AWS 基盤（CDK TypeScript / Lambda Python）開発・デプロイ、独立 PWA 作成、テスト、CLI 実行、API 経由の Artifacts/Memory 管理（個別プロジェクト記憶は Antigravity ネイティブ機能へ委譲） | 外部サービス（Gmail 等）の日常代行、無検閲・表現制約緩和が必要な推論・創作（Featherless AI への直接呼出も含め OpenClaw ローカルへ委譲）、スマホからの即時窓口 | Linux 等ワークスペース（`git`, `gh`, `cdk`, `curl`, SKILL）<br>・ステートレス作業は同期 CLI 呼出<br>・ローカル開発は端末上で対話実行 |
-| **Meta Muse** | `secretary` | 個人秘書①（日常・外部窓口） | スマホからの自律タスク実行、外部アプリ連携（スケジュール・メール・SNS 等）、情報収集と Muse メール窓口での受付（※Identity/Soul は OpenClaw 管理） | ローカルコード編集、認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論 | スマホアプリ（OpenClaw・コネクター ※API 連携仕様は未確認）＋ **Muse メール経由** |
+| **Antigravity** | `coding` | 開発・自動化・ハブ役 | コーディング、AWS 基盤（CDK TypeScript / Lambda Python）開発・デプロイ、独立 PWA 作成、テスト、CLI 実行、API 経由の Artifacts/Memory 管理（個別プロジェクト記憶は Antigravity ネイティブ機能へ委譲） | 外部サービス（Gmail 等）の日常代行、無検閲・表現制約緩和が必要な推論・創作（Featherless AI への直接呼出も含め OpenClaw ローカルへ委譲）、スマホからの即時窓口 | ・クラウド API（ステートレス）<br>・ローカルワークスペース（Antigravity 2.0：`git`, `gh`, `cdk`, `curl`, SKILL 等で対話実行） |
+| **Meta Muse** | `secretary` | 個人秘書①（日常・外部窓口） | スマホからの自律タスク実行、外部アプリ連携（スケジュール・メール・SNS 等）、情報収集と Muse メール窓口での受付（※Identity/Soul は Meta Muse 側で管理） | ローカルコード編集、認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論 | スマホアプリ（コネクター ※API 連携仕様は未確認）＋ **Muse メール経由** |
 | **OpenClaw（ローカル）** | `secretary` / `uncensored` | 個人秘書②（ローカル・無検閲の統合窓口） | 外部クラウド送信ゼロの完全ローカル推論、無検閲対応、個人秘書の機密相談、**通常モード（LM Studio）** と **パワーアップモード（Featherless AI・同一 Identity/Soul・`private_cloud` の極秘相談含む送信可）** の使い分け（※Identity/Soul は OpenClaw 管理） | リポジトリ全体の大規模コード変更（`coding` ロールへ委譲）、クレデンシャル・接続秘匿情報の外部／Featherless バックエンド送信 | Windows デスクトップ（**OpenClaw CLI** 経由、LM Studio 直叩きなし ※具体コマンド・切替仕様・到達経路は未確認） |
 
 ---
