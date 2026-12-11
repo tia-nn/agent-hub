@@ -45,12 +45,13 @@ function handler(event) {
 `),
     });
 
-    // 同一オリジン配下の全 PWA でインライン script を禁止し、通信先を自リージョンの API/Cognito のみに限定
+    // 同一オリジン配下の全 PWA でインライン script を禁止し、通信先を自リージョンの API/Cognito のみに限定。
+    // 画像だけは外部 CDN の商品画像等を表示するため https: を許可する（script/connect は緩めない）。
     const cspPolicy = [
       "default-src 'self'",
       "script-src 'self'",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data:",
+      "img-src 'self' data: https:",
       `connect-src 'self' https://*.execute-api.${region}.amazonaws.com https://*.auth.${region}.amazoncognito.com`,
       "object-src 'none'",
       "frame-ancestors 'none'",

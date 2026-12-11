@@ -256,7 +256,7 @@ https://<cloudfront-domain>/
 
 #### PWA セキュリティ・キャッシュ要件
 全独立 PWA が同一 CloudFront オリジンを共有するため、1 つの PWA の脆弱性が他 PWA（管理画面含む）へ波及しないよう以下を必須とします。
-- **厳格な CSP（CloudFront Response Headers Policy）**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://<api-domain> https://<cognito-domain>; object-src 'none'; frame-ancestors 'none'` を強制し、**インライン `<script>` および未許可外部スクリプトを禁止** する（`app.js` 分離構成を徹底）。
+- **厳格な CSP（CloudFront Response Headers Policy）**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://<api-domain> https://<cognito-domain>; object-src 'none'; frame-ancestors 'none'` を強制し、**インライン `<script>` および未許可外部スクリプトを禁止** する（`app.js` 分離構成を徹底）。
 - **XSS 対策**: Markdown → HTML 変換（`marked` 等）の描画時は、必ず **`DOMPurify` によるサニタイズ** を通してから DOM へ挿入する。
 - **Cognito トークンの保持方針**: 上記の厳格な CSP + `DOMPurify` を前提として **`localStorage` に保持** し、`/apps/hub/` や各 `/apps/<app-slug>/` など同一オリジン上の独立 PWA 間でログイン状態を共有する（再起動ごとの再 MFA ログインを回避）。
 - **キャッシュ制御と Service Worker 更新戦略**:
