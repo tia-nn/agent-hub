@@ -31,7 +31,7 @@
 | **Meta Muse**      | **常駐**     | `secretary`                | 個人秘書①・スマホ窓口・日常管理・外部サービス操作（外部からは Muse メール経由）                                           | スマホアプリ ＋ **クラウド側常駐 VM**（自 VM 内で Antigravity を同期実行可）                                                                          |
 | **OpenClaw（ローカル）** | **常駐**     | `secretary` / `uncensored` | 個人秘書②・無検閲の統合窓口・完全ローカル推論（同一 Identity/Soul で 2 モード切替）                                   | Windows デスクトップ **ローカル常駐 VM**（OpenClaw CLI）<br>・通常：**LM Studio**（外部クラウド送信なし・直叩きなし）<br>・パワーアップ：**Featherless AI**（クレデンシャル送信禁止） |
 | **Antigravity**    | **オンデマンド** | `coding`                   | コーディング・AWS 基盤（CDK TypeScript / Lambda Python）開発・独立 PWA 開発・API 経由の Artifacts/Memory 管理 | **独自 VM を持たず、常駐エージェント（Meta Muse / OpenClaw）の VM 内またはユーザー環境（IDE）上で動作**（実行先環境上でセッション継続可）                                       |
-| **Gemini Tasks**   | **非同期（定期）** | `task`                     | タスク実行者・1日4回巡回の非同期バッチ・Google Workspace（Drive / Docs / Sheets）作業・Deep Research 的な調査・資料整理 | Gemini アプリ（Task モード・個人 Google アカウント専用）＋ Google ドライブ／スプレッドシート（外部からの直接 API/CLI 起動不可） |
+| **Gemini Tasks**   | **非同期（定期）** | `task`                     | タスク実行者（他エージェントへ移譲しない自己完結型）・1日4回巡回の非同期バッチ・Google Workspace 作業・調査／データ解析・クレデンシャル不要なコード／パッチ生成 | Gemini アプリ（Task モード・個人 Google アカウント専用）＋ Google ドライブ／スプレッドシート（外部からの直接 API/CLI 起動不可） |
 
 ## 4. タスク移譲とエージェント連携マップ（同期ファースト）
 
@@ -48,8 +48,8 @@
    - ローカルモデルの性能を超える長文・複雑な推論・高品質な創作は、同一 Identity / Soul の **パワーアップモード（Featherless AI バックエンド）** で処理（クレデンシャル送信禁止・クレデンシャルを扱ったセッションからの途中切替禁止。クレデンシャルを含まない通常会話なら途中切替可）
 4. **日常の窓口・外部サービス操作（`secretary`）**
    - スケジュール・メール・SNS 等と連携した自律タスクや最初の相談窓口 → **Meta Muse**（他エージェントからの依頼は **Muse メール経由**）
-5. **非同期バッチ調査・Google Workspace 作業（`task`）**
-   - 数時間以内の非同期バッチで足りる重い調査・Deep Research 的な資料整理・Google Workspace（Drive / Docs / Sheets）作業 → **Gemini Tasks**（**Google スプレッドシート＋ドライブキュー経由**・1日4回巡回・クレデンシャルおよび **`uncensored` の内容は渡さない**）
+5. **非同期バッチ作業（調査・データ解析・Google Workspace・自己完結コード等）（`task`）**
+   - 数時間以内の非同期バッチで足りる重い調査・Deep Research 的な資料整理・データ解析・Google Workspace（Drive / Docs / Sheets）作業・クレデンシャル不要な範囲のコード／パッチ生成 → **Gemini Tasks**（他エージェントへ移譲しない自己完結型・**Google スプレッドシート＋ドライブキュー経由**・1日4回巡回・クレデンシャルおよび **`uncensored` の内容は渡さない**）
 
 ### 4.2 エージェント連携概要（発信元 × 宛先の詳細は [docs/architecture.md](./docs/architecture.md#31-発信元--宛先-連携マトリクス) 参照）
 

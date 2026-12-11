@@ -3,7 +3,8 @@ name: agent-hub-gemini-tasks
 description: >-
   Use this skill to configure or execute Gemini Tasks (the asynchronous scheduled `task` role in
   agent-hub) that polls a private Google Sheets task queue and Google Drive inbox/outbox folders
-  to run batch research and Google Workspace tasks.
+  to run self-contained batch tasks (research, data analysis, Google Workspace work, and
+  credential-free code/patch generation).
   Gemini Tasks（非同期定期 `task` ロール）が Google ドライブ上のキュー用スプレッドシートと
   `inbox/`・`outbox/` を確認してタスクを実行・出力するための手順とプロンプト定義。
 ---
@@ -28,8 +29,10 @@ description: >-
    - 万一 `instruction` や `inbox/` のファイル内にクレデンシャルが含まれていた場合は **タスクを実行せず**、`status` を `ERROR` にし、`result_summary` へ「クレデンシャル検出のため実行中止」とだけ記録する（秘匿値自体は転記しない）。
 3. **`uncensored` 内容の受け入れ禁止**:
    - 無検閲・表現制約緩和が必要な相談や創作、`uncensored` ロール限定の文脈が含まれる依頼は扱わない。該当する場合は実行せず `status = ERROR` として差し戻す。
-4. **ロール境界の遵守と AWS 非接続前提**:
-   - コード実装・AWS デプロイ（`coding`）、即時スマホ対応・外部サービス自律操作（`secretary`）など `task` ロール外の作業は無理に処理せず、`status = ERROR` として差し戻す。
+4. **自己完結の原則（他エージェントへの再移譲なし）と AWS 非接続前提**:
+   - Gemini Tasks は他エージェント（`agy` 等）へのタスク移譲を行わず、自身の環境（リモートブラウザ・リモートコンピュータ・Google Workspace）で完結できる範囲を最後までやり切る。
+   - **クレデンシャル不要で完結できる作業**であれば、調査・資料整理・データ解析に加え、**公開リポジトリ読解・スクリプト作成・単体テスト実行・修正パッチ（`.patch`）やドラフトコードの生成**も自力で完遂し、成果物を `outbox/` へ出力する。
+   - クレデンシャルが必要な反映作業（`git push` / PR 作成、AWS デプロイ・API 操作）や即時スマホ対応・外部サービス自律操作（`secretary`）は行わない。成果物（コード・パッチ・手順書等）の生成まで進められる場合はそこまで作成して `DONE` とし、クレデンシャル前提で着手自体が不可能な依頼のみ `status = ERROR` として差し戻す。
    - AWS 個人専用クラウド API へは接続できない前提とし、成果物はすべて Google ドライブ上（`outbox/` 等）へ保存して回収側へ委ねる。
 
 ---
@@ -40,7 +43,7 @@ description: >-
 | :--- | :--- |
 | **キュー用スプレッドシート** | タスク一覧と状態管理。1行 = 1タスク |
 | **`inbox/` フォルダ** | 依頼元が配置する参照資料・長文プロンプト（シートの 1 セル 50,000 文字上限回避用） |
-| **`outbox/` フォルダ** | Gemini Tasks が成果物（Google Docs / Sheets / Markdown 等）を保存する出力先 |
+| **`outbox/` フォルダ** | Gemini Tasks が成果物（Google Docs / Sheets / Markdown / スクリプト・`.patch` 等）を保存する出力先 |
 
 ### スプレッドシート列構成
 - `task_id`: タスク識別子（UUID 等）
@@ -62,13 +65,13 @@ description: >-
    - 1 回の巡回で着手するのは **最大 1〜3 件** に抑える（実行時間超過や同時実行上限 15 件の圧迫を防ぐため）。
    - `TODO` の行が 0 件なら何も変更せず終了する。
 2. **受け入れチェック（ガードレール確認）**:
-   - 対象行の `instruction` と `input_drive_url`（指定がある場合）を確認し、§1 のガードレール（クレデンシャル・`uncensored` 内容・権限外タスク）に違反していないか検証する。
+   - 対象行の `instruction` と `input_drive_url`（指定がある場合）を確認し、§1 のガードレール（クレデンシャル・`uncensored` 内容・クレデンシャル必須で着手不可能な依頼や即時秘書業務）に違反していないか検証する。
    - 違反または指示不備（参照ファイルが開けない等）がある場合は、実行せず `status = ERROR`、`result_summary` に理由、`updated_at` に現在時刻を記録して次の行へ進む。
 3. **着手マーク（排他）**:
    - **作業を始める前に必ず** 対象行の `status` を `RUNNING`、`updated_at` を現在時刻へ更新する。
    - すでに `RUNNING` の行には手を付けない（12 時間以上のスタック復旧は依頼元・人間側が行う）。
 4. **タスクの実行**:
-   - `instruction` および `input_drive_url` の内容に従い、調査・資料整理・要約・Google Docs / Sheets 作成等を実行する。
+   - `instruction` および `input_drive_url` の内容に従い、調査・資料整理・データ解析・Google Docs / Sheets 作成、およびクレデンシャル不要な範囲のコード作成・検証・パッチ生成等を他エージェントへ移譲せず自力で完遂する。
    - 推測と事実を分け、未確認の事項は「未確認」と明記する。
 5. **成果物の出力**:
    - 成果物を `outbox/` フォルダ配下へ保存する（ファイル名例：`YYYYMMDD_<task_id>_<短いタイトル>`）。
@@ -100,9 +103,9 @@ Gemini Tasks（個人 Google アカウント・1日4回〔6時間おき〕スケ
 【実行手順】
 1. スプレッドシートを確認し、status が "TODO" の行を上から最大 1〜3 件選ぶ。0 件なら何も変更せず終了する。
 2. 各行の instruction と input_drive_url（あれば）を確認する。
-   - API キー・パスワード・トークン等のクレデンシャルが含まれる場合、無検閲（uncensored）に該当する内容の場合、または権限外の依頼（コード実装・AWS操作等）の場合は実行せず、status を "ERROR"、result_summary に理由（秘匿値は書かない）、updated_at に現在時刻を記録してスキップする。
+   - API キー・パスワード・トークン等のクレデンシャルが含まれる場合、無検閲（uncensored）に該当する内容の場合、またはクレデンシャルが必須で着手不可能な依頼（git push・AWS操作・外部ログイン必須操作等）の場合は実行せず、status を "ERROR"、result_summary に理由（秘匿値は書かない）、updated_at に現在時刻を記録してスキップする。
 3. 着手前に必ず対象行の status を "RUNNING"、updated_at を現在時刻（ISO 8601, +09:00）へ更新する。すでに "RUNNING" の行には触れない。
-4. instruction に従って調査・資料整理・Google Workspace 作業を実行する（日本語で、事実と推測を明確に分ける）。
+4. 他エージェントへ移譲せず、instruction に従って調査・資料整理・データ解析・Google Workspace 作業、およびクレデンシャル不要な範囲のコード作成・パッチ生成まで自力で完遂する（日本語で、事実と推測を明確に分ける。push やデプロイ等の反映作業が必要な場合は成果物と手順のみ残す）。
 5. 成果物を出力フォルダ（outbox）へ非公開のまま保存し、ファイル名は「YYYYMMDD_<task_id>_<短いタイトル>」とする。
 6. スプレッドシートの output_drive_url に成果物 URL、result_summary に結論ファーストの簡潔な要約、status に "DONE"、updated_at に完了時刻を記録する。
 7. 途中で失敗した場合は、status を "ERROR"、result_summary に原因と途中経過、updated_at に現在時刻を記録する。

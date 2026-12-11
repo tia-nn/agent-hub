@@ -24,7 +24,7 @@ updated_at: 2026-12-09T21:05:00+09:00
 - **`secretary`（秘書ロール / 常駐）**: **Meta Muse**（個人秘書①・クラウド常駐 VM・外部サービス連携・Muse メール窓口） / **OpenClaw（ローカル）**（個人秘書②・ローカル常駐 VM・LM Studio バックエンド・同期 CLI）。※秘書・無検閲ロールのシステムプロンプトは各エージェント側（Meta Muse / OpenClaw ローカル）の Identity / Soul に委譲。
 - **`coding`（コーディングロール / オンデマンド）**: **Antigravity**（独自 VM を持たず、常駐エージェントの VM 内またはユーザー環境〔IDE〕上で動作・セッション継続可。※個別プロジェクト記憶はローカル IDE 機能へ委譲）
 - **`uncensored`（無検閲ロール / 常駐）**: **OpenClaw（ローカル）**（統合窓口・同期 CLI）。通常は **LM Studio**（外部クラウド送信なし・直叩きなし）、大規模推論時は同一 Identity / Soul のパワーアップモード（**Featherless AI** バックエンド、クレデンシャル送信禁止）で処理
-- **`task`（タスク実行者ロール / 非同期・定期）**: **Gemini Tasks**（1日4回巡回の非同期バッチ・Google Workspace 作業・Deep Research 的な重い調査。個人 Google ドライブ非公開固定のスプレッドシート＋ドライブキュー経由、クレデンシャル・`uncensored` 内容の受け渡し禁止）
+- **`task`（タスク実行者ロール / 非同期・定期）**: **Gemini Tasks**（他エージェントへ移譲しない自己完結型・1日4回巡回の非同期バッチ・Google Workspace 作業・Deep Research 的な重い調査／データ解析・クレデンシャル不要な範囲のコード／パッチ生成。個人 Google ドライブ非公開固定のスプレッドシート＋ドライブキュー経由、クレデンシャル・`uncensored` 内容の受け渡し禁止）
 
 ## 進行中の共通目標
 - AWS 完結の個人専用基盤（AWS CDK TypeScript + Lambda Python + API Gateway + DynamoDB + S3/CloudFront 独立 PWA 群 + Cognito）の構築

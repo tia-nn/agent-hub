@@ -13,7 +13,7 @@
 | **Meta Muse**      | **常駐**      | `secretary`                | `meta-muse`         | 個人秘書①・スマホ窓口・日常管理・外部サービス操作（スケジュール・メール・SNS 等）・**クラウド側常駐 VM でのオンデマンド Antigravity 実行**                    | 認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論（コード編集・独立 PWA 実装・PR 作成の直接実行は可能で実績あり。大きな開発は `coding` へ委譲を優先するが、利用枠等の都合で委譲しない判断も可） | スマホアプリ ＋ **クラウド側常駐 VM**（外部からは **Muse メール経由**、AWS API へは Bearer トークンで直接接続・実機確認済み）                         |
 | **OpenClaw（ローカル）** | **常駐**      | `secretary` / `uncensored` | `openclaw-local`    | 個人秘書②・無検閲ロールの統合窓口・完全ローカル推論・大規模推論（パワーアップモード）・**自 VM 内でのオンデマンド Antigravity 実行**                         | 大規模コード実装の自前処理（自 VM 内の `coding` へ移譲を優先するが、利用枠・レート制限等の都合で委譲しない判断も可）、クレデンシャル・接続秘匿情報の外部／Featherless バックエンド送信                      | Windows デスクトップ **ローカル常駐 VM**（OpenClaw CLI）<br>・通常：**LM Studio**（API 直叩きなし）<br>・パワーアップ：**Featherless AI** |
 | **Antigravity**    | **オンデマンド**  | `coding`                   | `antigravity`       | コーディング、AWS 基盤（CDK TypeScript / Lambda Python）開発・デプロイ、独立 PWA 開発、テスト、CLI 実行、API 経由の Artifacts/Memory 管理 | 日常の外部サービス操作（Gmail 等）、無検閲・表現制約緩和が要る推論（Featherless AI 直叩きも含め禁止）、スマホ起点の即時窓口                                                      | **独自 VM を持たず、常駐エージェント（Meta Muse / OpenClaw）の VM 内またはユーザー環境（IDE）上で動作**（セッション継続可）                          |
-| **Gemini Tasks**   | **非同期（定期）** | `task`                     | `gemini-tasks`（※AWS 非接続のため Artifact/Memory の `author_agent` としては未使用） | タスク実行者・1日4回（6時間おき）の非同期バッチ、Google Workspace（Drive / Docs / Sheets）操作、Deep Research 的な調査・長文資料整理         | コード実装・AWS デプロイ（`coding` へ）、`uncensored` の内容の受け渡し・処理（`uncensored` へ）、即時スマホ対応・日常秘書業務（`secretary` へ）、クレデンシャルの取り扱い | Gemini アプリ（Task モード・個人 Google アカウント専用）＋ Google スプレッドシート／ドライブ（外部 API/CLI 直接起動不可）                          |
+| **Gemini Tasks**   | **非同期（定期）** | `task`                     | `gemini-tasks`（※AWS 非接続のため Artifact/Memory の `author_agent` としては未使用） | タスク実行者（他エージェントへ移譲しない自己完結型）・1日4回（6時間おき）の非同期バッチ、Google Workspace 操作、Deep Research 的な調査・データ解析・クレデンシャル不要な範囲のコード／パッチ生成 | 他エージェントへの再移譲（VM 内 `agy` 起動等）、クレデンシャル必須の反映作業（`git push`/PR作成・AWS デプロイ等、`coding` へ）、`uncensored` の内容の受け渡し・処理（`uncensored` へ）、即時スマホ対応・日常秘書業務（`secretary` へ）、クレデンシャルの取り扱い | Gemini アプリ（Task モード・個人 Google アカウント専用）＋ Google スプレッドシート／ドライブ（外部 API/CLI 直接起動不可）                          |
 
 > [!NOTE]
 > **システムプロンプト（Identity / Soul）の委譲と Featherless AI の位置づけ**
@@ -70,8 +70,8 @@
    - ローカル LLM の性能を超える長文・複雑な推論・高品質な創作は、同一 Identity / Soul の **パワーアップモード（Featherless AI バックエンド）** で処理。
 4. **日常秘書・外部サービス操作（`secretary`）**:
    - スケジュール・メール・SNS 等の自律操作 → **Meta Muse**（他エージェントからは **Muse メール経由**）。
-5. **非同期バッチ調査・Google Workspace 作業（`task`）**:
-   - 数時間以内の非同期バッチで足りる重い調査・Deep Research 的な資料整理・Google Workspace（Drive / Docs / Sheets）作業 → **Gemini Tasks**（**スプレッドシート＋ドライブキュー経由**・1日4回巡回。クレデンシャルおよび **`uncensored` の内容は渡さない**）。
+5. **非同期バッチ作業（調査・データ解析・Google Workspace・自己完結コード等）（`task`）**:
+   - 数時間以内の非同期バッチで足りる重い調査・Deep Research 的な資料整理・データ解析・Google Workspace（Drive / Docs / Sheets）作業・クレデンシャル不要な範囲のコード／パッチ生成 → **Gemini Tasks**（他エージェントへ移譲しない自己完結型・**スプレッドシート＋ドライブキュー経由**・1日4回巡回。クレデンシャルおよび **`uncensored` の内容は渡さない**）。
 6. **上記以外（即時調査・文章整理・共通メモリ更新等）**:
    - 現在開いているロールで処理し、必要に応じて AWS DynamoDB へ保存。
 
@@ -87,7 +87,7 @@ flowchart TD
     Q4 -->|"はい"| Feather["OpenClaw（ローカル）パワーアップモード（Featherless AI バックエンド・クレデンシャル禁止）"]
     Q3 -->|"いいえ"| Q5{"外部アプリ操作・日常秘書タスクか？"}
     Q5 -->|"はい"| Muse["Meta Muse へ依頼（外部からは Muse メール経由・認証情報禁止）"]
-    Q5 -->|"いいえ"| Q6{"数時間以内の非同期バッチ調査・Workspace作業か？"}
+    Q5 -->|"いいえ"| Q6{"数時間以内の非同期バッチ作業（調査・データ解析・Workspace・クレデンシャル不要なコード／パッチ生成）か？"}
     Q6 -->|"はい"| GeminiTasks["Gemini Tasks へ依頼（スプシ＋ドライブキュー・1日4回巡回）"]
     Q6 -->|"いいえ（即時調査・文章整理・記憶更新）"| Any["現在開いているロールで処理し AWS DynamoDB へ保存"]
 ```
@@ -196,7 +196,7 @@ OpenClaw（ローカル）で通常モード（LM Studio）からパワーアッ
 - **手順**:
   1. §6.1 のチェックを行う。シートやドライブには API キー・パスワード・AWS トークン等のクレデンシャルを一切書き込まない（Gemini Tasks は自身の Google アカウント権限で Drive / Sheets に直接アクセスするため、AWS Bearer トークン等を渡す必要もない）。また、**`uncensored` の内容（無検閲・表現制約緩和が必要な相談や創作、`uncensored` ロール限定の文脈）は `task` へ渡さない**。
   2. 依頼元エージェント（または人間）が、参照ファイルがあればドライブの `inbox/` に配置し、スプレッドシートへ `status = TODO` の行を追加する（プロンプトが長文の場合もシートの 1 セル 50,000 文字上限を避けるため `inbox/` に置いて URL を渡す）。
-  3. Gemini Tasks（定時実行）はシートを確認し、`TODO` の行を上から **最大 1〜3 件** 選んで、**着手前に必ず `status` を `RUNNING` へ更新**してから作業を実行する。
+  3. Gemini Tasks（定時実行）はシートを確認し、`TODO` の行を上から **最大 1〜3 件** 選んで、**着手前に必ず `status` を `RUNNING` へ更新**してから、他エージェントへ移譲せず自環境で完結できる範囲（クレデンシャル不要なコード作成・検証・パッチ生成を含む）を最後までやり切る。
   4. 完了したら成果物を `outbox/`（または Google Docs 等）へ保存し、`output_drive_url` と `result_summary` を記入して `status` を `DONE`（失敗時は `ERROR`）へ更新する。
   5. 依頼元（または軽量な回収スクリプト / GAS）は、シートの `DONE` 行から結果と `output_drive_url` を回収し、必要に応じて `agent-hub` の AWS API（Memory / Artifact または汎用データ API `/agent/apps/{slug}/records`）へ同期したうえで `status` を `COLLECTED` へ更新する（現行の `task` エージェントは AWS へ直接アクセスできないため、Artifact / Memory 側の `role_scopes` は `task` 非対応とし、回収側エージェント自身の許可ロールまたは `shared` で保存する）。
 - **失敗時・スタック検知**: `RUNNING` のまま 12 時間以上更新されない行は、依頼元または監視側で `ERROR` または `TODO` へ戻す。実行回数が上限（同時実行 15 件）に近づく場合は、定時巡回タスクを 1 本に絞って運用する。

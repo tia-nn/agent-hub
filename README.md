@@ -17,7 +17,7 @@
 - **エージェント区分（常駐 / オンデマンド / 非同期定期）と 4ロール**:
   - **常駐エージェント（独自 VM あり）**: Meta Muse（`secretary`・スマホ窓口 / クラウド常駐 VM）、OpenClaw ローカル（`secretary` / `uncensored`・ローカル常駐 VM）
   - **オンデマンドエージェント（独自 VM なし）**: Antigravity（`coding`・常駐エージェントの VM 内やユーザー環境〔IDE〕上で動作し、セッション継続も可能）
-  - **非同期（定期）エージェント**: Gemini Tasks（`task`・1日4回巡回の非同期バッチ・Google Workspace 作業・重い調査。Google スプレッドシート＋ドライブキュー経由）
+  - **非同期（定期）エージェント**: Gemini Tasks（`task`・他エージェントへ移譲しない自己完結型・1日4回巡回の非同期バッチ・Google Workspace 作業・重い調査／データ解析・クレデンシャル不要なコード／パッチ生成。Google スプレッドシート＋ドライブキュー経由）
   - 秘書・無検閲ロールのペルソナ／システムプロンプトは **各エージェント側（Meta Muse / OpenClaw ローカル）の Identity / Soul** に委譲します。
   - **OpenClaw（ローカル）** は同じ Identity / Soul のまま、外部クラウドへ一切出さない通常モード（**LM Studio**）と大規模推論向けのパワーアップモード（**Featherless AI** バックエンド、クレデンシャル送信禁止・極秘相談等の `private_cloud` は送信可）を使い分けます（Antigravity から Featherless AI を直接呼び出しません）。
 - **2軸（Artifacts / Memory）**:
