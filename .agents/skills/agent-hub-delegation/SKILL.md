@@ -19,7 +19,7 @@ description: >-
 - **リポジトリの場所**: 環境変数 `AGENT_HUB_DIR` のパスを参照する（未設定の場合はワークスペース内の `agent-hub` ディレクトリを使用。見つからない場合はユーザーへ clone 先を確認する）。
 - **実行前に読むドキュメント**:
   1. `${AGENT_HUB_DIR}/AGENTS.md` — 共通憲法・機密 2 層・エージェント区分（常駐 / オンデマンド）
-  2. `${AGENT_HUB_DIR}/docs/agent-delegation.md` — 発信元 × 宛先連携マトリクス、ルーティング決定木、OpenClaw パワーアップモードのガードレール、未確認事項
+  2. `${AGENT_HUB_DIR}/docs/agent-delegation.md` — 発信元 × 宛先連携マトリクス、ルーティング決定木、OpenClaw パワーアップモードのガードレール、ユースケース別の連携手順（§6）、未確認事項
   3. `${AGENT_HUB_DIR}/docs/api-patterns.md` — OpenClaw CLI や関連ツールの呼び出しパターン
 
 ## 2. 移譲の全体像（クイック判断軸）
@@ -41,5 +41,6 @@ description: >-
 ## 3. 実行手順
 
 1. `${AGENT_HUB_DIR}/docs/agent-delegation.md` を読み、発信元と宛先の到達性・制約およびガードレールを確認する。
+   - 実際に渡すときは同ドキュメント §6（ユースケース別 連携手順）に従い、§6.1 の受け渡し前チェックを必ず行う。
 2. 同期呼び出し可能な経路（自 VM 内 Antigravity CLI / OpenClaw CLI）を優先し、外部からの Meta Muse 宛てのみ非同期（Muse メール）を使用する。
 3. コマンド仕様や環境変数（`OPENCLAW_LOCAL_CLI` 等）は `${AGENT_HUB_DIR}/docs/api-patterns.md` を参照し、未確認事項や未到達エラーがある場合は推測で断定せずユーザーへ確認・案内する。
