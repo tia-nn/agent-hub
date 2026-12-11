@@ -78,8 +78,10 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 | 区分 | 対象の例 | ソースコードの置き場所 | デプロイ手段 |
 | :--- | :--- | :--- | :--- |
 | **① 基盤・標準 PWA** | `/apps/hub/`（管理画面）、公開前提の汎用テンプレート | **`agent-hub`（Public）** の `web/apps/` | CDK デプロイ（`BucketDeployment`, `prune: false`） |
-| **② 継続保守する個人用 PWA**<br>（`public` / `private_cloud` 両方） | `public` だが `agent-hub` へ置きたくない便利ツール、非公開・ロール限定 PWA | **個人用 Private リポジトリ**（必要に応じロール別分割） | **PWA バンドル API**（`deploy_pwa_api.py` または `curl`） |
+| **② 継続保守する個人用 PWA**<br>（`public` / `private_cloud` 両方） | `public` だが `agent-hub` へ置きたくない便利ツール、非公開・ロール限定 PWA | **個人用 Private リポジトリ**（必要に応じロール別分割。テンプレート：[agent-hub-artifacts-template](https://github.com/tia-nn/agent-hub-artifacts-template)） | **PWA バンドル API**（`deploy_pwa_api.py` または `curl`） |
 | **③ 使い捨て・軽量生成 PWA**<br>（`public` / `private_cloud` 両方） | エージェントがその場で生成した一時ビューア・実験ツール | **Git なし（S3 正本）** | **PWA バンドル API**（後から `GET .../bundle` で読み出して改修可） |
+
+- **② 用テンプレートリポジトリ**: [tia-nn/agent-hub-artifacts-template](https://github.com/tia-nn/agent-hub-artifacts-template)（Public / GitHub Template Repository）。`apps/<slug>/` モノレポ構成で、厳格 CSP・`/shared/auth.js`・App Records API 対応のサンプル PWA、新規 PWA 雛形生成 CLI（`scripts/new_app.py`）、自己完結型のデプロイ CLI（`scripts/deploy_pwa_api.py`）、および `AGENTS.md` を同梱しています。**Use this template** から個人用 Private リポジトリを作成して利用します。
 
 ### 4.2 PWA バンドル API（AWS ログイン不要のデプロイ・取得・削除）
 
