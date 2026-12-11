@@ -102,7 +102,7 @@ flowchart TB
 | エージェント | 区分 | 担当ロール | 位置づけ | 強み・担当領域 | やらないこと（移譲すべき作業） | 実行環境・接続手段 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Meta Muse** | **常駐** | `secretary` | 個人秘書①（日常・外部窓口） | スマホからの自律タスク実行、外部アプリ連携（スケジュール・メール・SNS 等）、情報収集、**クラウド側常駐 VM でのオンデマンド Antigravity 実行**（※Identity/Soul は Meta Muse 側で管理） | 認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論（コード編集・独立 PWA 実装・PR 作成の直接実行は可能で実績あり。大きな開発は `coding` へ委譲を優先するが、利用枠等の都合で委譲しない判断も可） | スマホアプリ ＋ **クラウド側常駐 VM**（外部からは **Muse メール経由**、AWS API へは Bearer トークンで直接接続・実機確認済み） |
-| **OpenClaw（ローカル）** | **常駐** | `secretary` / `uncensored` | 個人秘書②（ローカル・無検閲の統合窓口） | 外部クラウド送信ゼロの完全ローカル推論、無検閲対応、個人秘書の機密相談、**通常モード（LM Studio）** と **パワーアップモード（Featherless AI・同一 Identity/Soul・`private_cloud` の極秘相談含む送信可）** の使い分け、**自 VM 内でのオンデマンド Antigravity 実行**（※Identity/Soul は OpenClaw 管理） | 大規模コード実装の自前処理（自 VM 内の `coding` ロールへ委譲）、クレデンシャル・接続秘匿情報の外部／Featherless バックエンド送信 | Windows デスクトップ **ローカル常駐 VM**（**OpenClaw CLI** 経由、LM Studio 直叩きなし ※具体コマンド・切替仕様・到達経路は未確認） |
+| **OpenClaw（ローカル）** | **常駐** | `secretary` / `uncensored` | 個人秘書②（ローカル・無検閲の統合窓口） | 外部クラウド送信ゼロの完全ローカル推論、無検閲対応、個人秘書の機密相談、**通常モード（LM Studio）** と **パワーアップモード（Featherless AI・同一 Identity/Soul・`private_cloud` の極秘相談含む送信可）** の使い分け、**自 VM 内でのオンデマンド Antigravity 実行**（※Identity/Soul は OpenClaw 管理） | 大規模コード実装の自前処理（自 VM 内の `coding` ロールへ委譲を優先するが、利用枠・レート制限等の都合で委譲しない判断も可）、クレデンシャル・接続秘匿情報の外部／Featherless バックエンド送信 | Windows デスクトップ **ローカル常駐 VM**（**OpenClaw CLI** 経由、LM Studio 直叩きなし ※具体コマンド・切替仕様・到達経路は未確認） |
 | **Antigravity** | **オンデマンド** | `coding` | コーディング担当（独自 VM なし） | コーディング、AWS 基盤（CDK TypeScript / Lambda Python）開発・デプロイ、独立 PWA 作成、テスト、CLI 実行、API 経由の Artifacts/Memory 管理 | 外部サービス（Gmail 等）の日常代行、無検閲・表現制約緩和が必要な推論・創作（Featherless AI への直接呼出も含め OpenClaw ローカルへ委譲）、スマホからの即時窓口 | **独自 VM を持たず、常駐エージェント（Meta Muse / OpenClaw）の VM 内またはユーザー環境（IDE）上で動作**（セッション継続可。個別プロジェクト記憶はローカル IDE 機能へ委譲） |
 
 ---
@@ -276,7 +276,7 @@ https://<cloudfront-domain>/
    - **パワーアップモード（Featherless AI バックエンド・`https://api.featherless.ai/v1`）**: 同じ Identity / Soul のまま、ローカル GPU で動かない大規模モデル・長文処理を行うクラウドモード。Antigravity からは直接呼び出さず、OpenClaw（ローカル）側でのみ使用する（Identity / Soul を維持したまま CLI・設定で切り替える具体仕様は **実機未確認**）。
      - **必須ガードレール**: ① **クレデンシャル・AWS トークン・自宅 VPN/LAN 詳細の送信厳禁**（クレデンシャルを含まない `private_cloud` の極秘・無検閲相談は送信可）、② **クレデンシャルを扱ったセッションからの途中切替禁止**（含まない通常会話は途中切替可）、③ **Identity / Soul へのクレデンシャル直書き禁止**（個人の好み・設定等は記載可）。
 2. **Antigravity（オンデマンド同期 CLI / 常駐 VM 内実行）**
-   - 独自 VM を持たず、常駐エージェント（Meta Muse / OpenClaw）の自 VM 内で新規 Artifact PWA の生成やスクリプト・コード修正・技術調査を CLI 経由で同期実行する（非対話コマンドとセッション継続は実機確認済み: `agy --output-format json -p='...'` で `conversation_id` を取得し、`agy --conversation <ID> -p='...'` で再開、直近の会話は `agy -c` でも継続可。ツール使用時は `--sandbox --dangerously-skip-permissions` が必要。`-p` は次の引数をプロンプトとして取るため `-p='...'` 形式が安全。リモート操作デーモンは VM 再起動後に自動復旧しない）。VM 内のクレデンシャル参照は可。
+   - 独自 VM を持たず、常駐エージェント（Meta Muse / OpenClaw）の自 VM 内で新規 Artifact PWA の生成やスクリプト・コード修正・技術調査を CLI 経由で同期実行する（非対話コマンドとセッション継続は Meta Muse VM で実機確認済み〔OpenClaw VM でも同様に動作する前提〕: `agy --output-format json -p='...'` で `conversation_id` を取得し、`agy --conversation <ID> -p='...'` で再開、直近の会話は `agy -c` でも継続可。ツール使用時は `--sandbox --dangerously-skip-permissions` が必要だが、併用時は sandbox の隔離が効かない前提で扱う〔[docs/agent-delegation.md §6.2](./agent-delegation.md#62-常駐-vm-内で-antigravity-に開発を任せるmeta-muse--openclaw--antigravity) の注意を参照〕。`-p` は次の引数をプロンプトとして取るため `-p='...'` 形式が安全。リモート操作デーモンは VM 再起動後に自動復旧しない）。VM 内のクレデンシャル参照は可。
 3. **AWS 個人専用クラウド API（共通 Memory / Artifact / アプリデータ読み書き）**
    - 各エージェントが API Gateway 経由で `agent-hub-items` を読み書きする。API 仕様例は [docs/api-patterns.md](./api-patterns.md) を参照。
 

@@ -109,7 +109,7 @@ Lambda は **Python 標準ライブラリ ＋ 組み込み `boto3` のみ**（�
 1. AWS CLI 導入・認証設定、AWS Budgets アラート設定（月額 \$1〜\$5 推奨）、`npx cdk bootstrap` 実行。
 2. `npx cdk deploy` を実行し、出力から CloudFront URL・API Gateway URL・Cognito User Pool ID を確認。
 3. 管理者コマンドで自分専用 Cognito ユーザー（1 アカウントのみ）を作成し、初回パスワード・TOTP MFA を設定。
-4. SSM Parameter Store（Standard `SecureString`）へ `coding` 等ロール別のエージェントトークンハッシュを登録し、各エージェント環境（または CLI 実行環境）に `AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` を設定。
+4. SSM Parameter Store（Standard `SecureString`）へ `coding` 等ロール別のエージェントトークンハッシュを登録し、各エージェント環境（または CLI 実行環境）に `AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` を設定（Meta Muse はトークンを環境変数に置かず、ネイティブなシークレット保管機構に登録する）。
 5. 初期 Artifact として `/apps/hub/` のメタデータを登録。
 
 ### 完了条件（検証ゲート）
@@ -122,8 +122,9 @@ Lambda は **Python 標準ライブラリ ＋ 組み込み `boto3` のみ**（�
 ## Phase 6：ドキュメント同期・仕上げ
 
 ### 実施内容
-- [docs/architecture.md](./architecture.md)・[README.md](../README.md) の「構築予定」表記を実構成に合わせて更新し、デプロイ・トークンローテーション手順を追記する。
-- `git status` / `git diff` を確認し、個人情報・認証情報・AWS アカウント固有値が Git 追跡対象に混入していないことを最終確認する。
+- [x] [docs/architecture.md](./architecture.md)・[README.md](../README.md)・[AGENTS.md](../AGENTS.md) ほかの「構築予定」表記を実構成に合わせて更新し、実機確認済みの内容（Meta Muse の Bearer トークン連携、Antigravity CLI の非対話実行とセッション継続）を反映する（2026-12-11）。
+- [ ] デプロイ手順・トークンローテーション手順を追記する。
+- [ ] `git status` / `git diff` を確認し、個人情報・認証情報・AWS アカウント固有値が Git 追跡対象に混入していないことを最終確認する。
 
 ### 完了条件（検証ゲート）
 - [ ] 実構成とドキュメントの齟齬がないこと。
