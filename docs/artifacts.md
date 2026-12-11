@@ -71,16 +71,46 @@ https://<cloudfront-domain>/
 
 ---
 
-## 4. 非公開 Artifact PWA のソース分離と個別デプロイ
+## 4. Artifact PWA のソース管理と API 経由デプロイ
 
-`agent-hub` はパブリックリポジトリのため、非公開・ロール限定の個人用 PWA ソースコードは配置しません。
+Artifact の機密レベル（`public` / `private_cloud`）と、ソースコードの保管場所（`agent-hub` に公開するか否か）は切り離して運用します。
 
-- **Public リポジトリ（`agent-hub`）**: 基盤コードと汎用 PWA（`/apps/hub/`, `/apps/ideas/` 等）を管理。CDK の `BucketDeployment` は `prune: false` とし、個別デプロイ済みの他 PWA を消さないようにします。
-- **ロール別 Private リポジトリ**: 非公開 PWA のソースを管理し、[infra/scripts/deploy_pwa.sh](../infra/scripts/deploy_pwa.sh) を使って `/apps/<app-slug>/` 単位で個別デプロイします（内部で `aws s3 sync --delete --cache-control no-cache` と CloudFront Invalidation `/apps/<app-slug>/*` を実行）。
+### 4.1 ソース管理の 3 パターン
+
+| 区分 | 対象の例 | ソースコードの置き場所 | デプロイ手段 |
+| :--- | :--- | :--- | :--- |
+| **① 基盤・標準 PWA** | `/apps/hub/`（管理画面）、公開前提の汎用テンプレート | **`agent-hub`（Public）** の `web/apps/` | CDK デプロイ（`BucketDeployment`, `prune: false`） |
+| **② 継続保守する個人用 PWA**<br>（`public` / `private_cloud` 両方） | `public` だが `agent-hub` へ置きたくない便利ツール、非公開・ロール限定 PWA | **個人用 Private リポジトリ**（必要に応じロール別分割） | **PWA バンドル API**（`deploy_pwa_api.py` または `curl`） |
+| **③ 使い捨て・軽量生成 PWA**<br>（`public` / `private_cloud` 両方） | エージェントがその場で生成した一時ビューア・実験ツール | **Git なし（S3 正本）** | **PWA バンドル API**（後から `GET .../bundle` で読み出して改修可） |
+
+### 4.2 PWA バンドル API（AWS ログイン不要のデプロイ・取得・削除）
+
+各エージェント環境で AWS ログイン（IAM 認証情報）を持たずに済むよう、既存の `/agent/*` Bearer トークン（または `/web/*` Cognito JWT）で S3（`/apps/<slug>/`）同期と CloudFront キャッシュ無効化を一括実行する API を提供します（実装：[backend/src/handlers/app_bundles.py](../backend/src/handlers/app_bundles.py)）。
+
+他エージェント（OpenClaw ローカル / Meta Muse 等）がユーザーから Artifact 作成依頼を受けた際は、**コーディング自体は Antigravity へ委譲しつつ、受け取った成果物を依頼元エージェント環境から本 API でデプロイ**する運用が可能です。
+
+| エンドポイント | 用途 | 入力・仕様 |
+| :--- | :--- | :--- |
+| `PUT` / `POST /{channel}/apps/{slug}/bundle` | `/apps/<slug>/` へ一括同期デプロイ（余剰ファイル削除 + CloudFront Invalidation） | **JSON 形式**（`Content-Type: application/json`、`files` マップで `utf-8` / `base64` 両対応）および **ZIP 形式**（`Content-Type: application/zip`）の両対応 |
+| `GET /{channel}/apps/{slug}/bundle` | デプロイ済みファイル一覧を取得 | `?include_content=true` で各ファイルの中身（`utf-8` / `base64`）も返却 |
+| `GET /{channel}/apps/{slug}/bundle/{path}` | デプロイ済みの単一ファイルを取得 | パス指定で単一ファイルの中身を返却 |
+| `DELETE /{channel}/apps/{slug}/bundle` | `/apps/<slug>/*` を全削除し CloudFront Invalidation | 存在しない場合は `404` |
+
+- **認可（`deployable_apps`）**: SSM トークン定義（`/agent-hub/agent-tokens`）に `deployable_apps`（例：`["*"]` や `["my-tool"]`、未指定時は `[]` で拒否）を設定したトークンのみ操作可能。`generate_agent_token.py --deployable-apps` で生成します。
+- **セキュリティガードレール**:
+  - 予約アプリ（`hub`）は API 経由の上書き・削除を `403` 拒否（CDK デプロイ専用）。
+  - S3 IAM 権限は `apps/*` プレフィックスのみに限定（`/shared/`・`/auth/` は不可）。
+  - パストラバーサル（`..`・先頭 `/`）禁止、許可拡張子ホワイトリスト、ルート直下 `index.html` 必須、最大 50 ファイル / 展開後合計 4MiB 上限を検証。
+  - 必要に応じて推測困難な `app_slug` を採用し、静的 HTML/JS 内に機密文言を埋め込まない運用とします。
+- **CLI ヘルパー（AWS ログイン不要）**:
   ```bash
-  ./infra/scripts/deploy_pwa.sh <app-slug> <source-dir> [--profile agent-hub-prd] [--region ap-northeast-1] [--stack AgentHubStack]
+  # ローカルディレクトリを ZIP 化して API 経由デプロイ
+  ./infra/scripts/deploy_pwa_api.py <app-slug> <source-dir>
+  # 一覧確認 / 削除
+  ./infra/scripts/deploy_pwa_api.py <app-slug> --list [--include-content]
+  ./infra/scripts/deploy_pwa_api.py <app-slug> --delete
   ```
-- 必要に応じて推測困難な `app_slug` を採用し、静的 HTML/JS 内に機密文言を埋め込まない運用とします。
+  ※AWS 管理者向けの直接同期フォールバックとして [infra/scripts/deploy_pwa.sh](../infra/scripts/deploy_pwa.sh) も残置しています。
 
 ---
 

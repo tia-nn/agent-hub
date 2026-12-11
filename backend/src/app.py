@@ -11,7 +11,7 @@ from common.auth_context import AuthContext, extract_auth_context
 from common.ddb import get_dynamodb_client
 from common.http import error_response
 from common.validation import ValidationError
-from handlers import app_records, artifacts, memories
+from handlers import app_bundles, app_records, artifacts, memories
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -26,62 +26,107 @@ def _dispatch(
     auth: AuthContext,
     event: dict[str, Any],
     now_fn: Callable[[], int] | None,
+    s3_client: Any = None,
+    cf_client: Any = None,
+    web_bucket: str | None = None,
+    distribution_id: str | None = None,
 ) -> dict[str, Any]:
     """パスセグメントと HTTP メソッドに応じて各ハンドラーへ振り分ける。"""
+    def _ddb() -> Any:
+        return ddb_client or get_dynamodb_client()
+
     if rest == ["memories"]:
         if method == "GET":
-            return memories.list_memories(ddb_client, table_name, auth, event)
+            return memories.list_memories(_ddb(), table_name, auth, event)
         if method == "POST":
-            return memories.create_memory(ddb_client, table_name, auth, event, now_fn)
+            return memories.create_memory(_ddb(), table_name, auth, event, now_fn)
 
     if len(rest) == 2 and rest[0] == "memories":
         item_id = rest[1]
         if method == "GET":
-            return memories.get_memory(ddb_client, table_name, auth, item_id)
+            return memories.get_memory(_ddb(), table_name, auth, item_id)
         if method == "PUT":
             return memories.update_memory(
-                ddb_client, table_name, auth, item_id, event, now_fn
+                _ddb(), table_name, auth, item_id, event, now_fn
             )
 
     if len(rest) == 3 and rest[0] == "memories" and channel == "web":
         item_id, action = rest[1], rest[2]
         if action == "versions" and method == "GET":
-            return memories.list_memory_versions(ddb_client, table_name, auth, item_id)
+            return memories.list_memory_versions(_ddb(), table_name, auth, item_id)
         if action == "rollback" and method == "POST":
             return memories.rollback_memory(
-                ddb_client, table_name, auth, item_id, event, now_fn
+                _ddb(), table_name, auth, item_id, event, now_fn
             )
 
     if rest == ["artifacts"]:
         if method == "GET":
-            return artifacts.list_artifacts(ddb_client, table_name, auth, event)
+            return artifacts.list_artifacts(_ddb(), table_name, auth, event)
         if method == "POST":
-            return artifacts.create_artifact(ddb_client, table_name, auth, event, now_fn)
+            return artifacts.create_artifact(_ddb(), table_name, auth, event, now_fn)
 
     if len(rest) == 2 and rest[0] == "artifacts":
         item_id = rest[1]
         if method == "GET":
-            return artifacts.get_artifact(ddb_client, table_name, auth, item_id)
+            return artifacts.get_artifact(_ddb(), table_name, auth, item_id)
         if method == "PUT":
             return artifacts.update_artifact(
-                ddb_client, table_name, auth, item_id, event, now_fn
+                _ddb(), table_name, auth, item_id, event, now_fn
             )
 
     if len(rest) == 3 and rest[0] == "apps" and rest[2] == "records":
         slug = rest[1]
         if method == "GET":
-            return app_records.list_records(ddb_client, table_name, auth, slug)
+            return app_records.list_records(_ddb(), table_name, auth, slug)
 
     if len(rest) == 4 and rest[0] == "apps" and rest[2] == "records":
         slug, key = rest[1], rest[3]
         if method == "GET":
-            return app_records.get_record(ddb_client, table_name, auth, slug, key)
+            return app_records.get_record(_ddb(), table_name, auth, slug, key)
         if method == "PUT":
             return app_records.put_record(
-                ddb_client, table_name, auth, slug, key, event, now_fn
+                _ddb(), table_name, auth, slug, key, event, now_fn
             )
         if method == "DELETE":
-            return app_records.delete_record(ddb_client, table_name, auth, slug, key)
+            return app_records.delete_record(_ddb(), table_name, auth, slug, key)
+
+    if len(rest) == 3 and rest[0] == "apps" and rest[2] == "bundle":
+        slug = rest[1]
+        resolved_s3 = s3_client or app_bundles.get_s3_client()
+        if method == "GET":
+            return app_bundles.get_bundle(resolved_s3, web_bucket, auth, slug, event)
+        if method in ("PUT", "POST"):
+            resolved_cf = cf_client or app_bundles.get_cloudfront_client()
+            return app_bundles.deploy_bundle(
+                resolved_s3,
+                resolved_cf,
+                web_bucket,
+                distribution_id,
+                auth,
+                slug,
+                event,
+                now_fn,
+            )
+        if method == "DELETE":
+            resolved_cf = cf_client or app_bundles.get_cloudfront_client()
+            return app_bundles.delete_bundle(
+                resolved_s3,
+                resolved_cf,
+                web_bucket,
+                distribution_id,
+                auth,
+                slug,
+                now_fn,
+            )
+
+    if len(rest) >= 4 and rest[0] == "apps" and rest[2] == "bundle":
+        slug = rest[1]
+        file_path = "/".join(rest[3:])
+        if method == "GET":
+            resolved_s3 = s3_client or app_bundles.get_s3_client()
+            return app_bundles.get_bundle_file(
+                resolved_s3, web_bucket, auth, slug, file_path
+            )
 
     return error_response(404, "NOT_FOUND", "指定されたエンドポイントは存在しません")
 
@@ -92,6 +137,10 @@ def lambda_handler(
     ddb_client: Any = None,
     table_name: str | None = None,
     now_fn: Callable[[], int] | None = None,
+    s3_client: Any = None,
+    cf_client: Any = None,
+    web_bucket: str | None = None,
+    distribution_id: str | None = None,
 ) -> dict[str, Any]:
     """API Gateway HTTP API v2.0 イベントを処理するメインハンドラー。"""
     http_ctx = event.get("requestContext", {}).get("http", {})
@@ -107,7 +156,6 @@ def lambda_handler(
     if auth is None:
         return error_response(401, "UNAUTHORIZED", "認証情報が無効または不足しています")
 
-    client = ddb_client or get_dynamodb_client()
     resolved_table = table_name or os.environ.get("TABLE_NAME", "agent-hub-items")
 
     try:
@@ -115,11 +163,15 @@ def lambda_handler(
             method=method,
             channel=channel,
             rest=parts[1:],
-            ddb_client=client,
+            ddb_client=ddb_client,
             table_name=resolved_table,
             auth=auth,
             event=event,
             now_fn=now_fn,
+            s3_client=s3_client,
+            cf_client=cf_client,
+            web_bucket=web_bucket,
+            distribution_id=distribution_id,
         )
     except ValidationError as exc:
         return error_response(400, "VALIDATION_ERROR", str(exc))

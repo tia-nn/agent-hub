@@ -111,4 +111,41 @@ describe("AgentHubStack", () => {
     template.hasOutput("WebBucketName", {});
     template.hasOutput("DistributionId", {});
   });
+
+  test("API Lambda に PWA バンドル用の最小権限（apps/* S3 と CloudFront Invalidation）が付与されていること", () => {
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Handler: "app.lambda_handler",
+      Environment: {
+        Variables: Match.objectLike({
+          TABLE_NAME: Match.anyValue(),
+          WEB_BUCKET_NAME: Match.anyValue(),
+          DISTRIBUTION_ID: Match.anyValue(),
+        }),
+      },
+    });
+    template.hasResourceProperties("AWS::IAM::Policy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Action: "s3:ListBucket",
+            Condition: {
+              StringLike: {
+                "s3:prefix": ["apps/*"],
+              },
+            },
+          }),
+          Match.objectLike({
+            Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+          }),
+          Match.objectLike({
+            Effect: "Deny",
+            Action: ["s3:PutObject", "s3:DeleteObject"],
+          }),
+          Match.objectLike({
+            Action: "cloudfront:CreateInvalidation",
+          }),
+        ]),
+      },
+    });
+  });
 });

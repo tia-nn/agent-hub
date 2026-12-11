@@ -161,6 +161,45 @@ curl -sS --max-time 15 \
   "${AGENT_HUB_API_BASE_URL}/agent/apps/ideas/records"
 ```
 
+### 2.4 個別 Artifact PWA バンドル API（AWS ログイン不要デプロイ・取得・削除）
+`deployable_apps` に許可された slug（または `"*"`）を持つトークンで、`/apps/{slug}/` 配下のファイルを S3 同期＋CloudFront Invalidation まで一括実行できます（予約 slug `hub` は不可）。
+
+```bash
+# 1) JSON 形式でデプロイ（エージェントが直接ファイルを組み立てて送信する場合）
+jq -n \
+  --arg html '<!doctype html><meta charset="utf-8"><script src="./app.js" defer></script><h1>My Tool</h1>' \
+  --arg js 'console.log("hello");' \
+  '{
+    files: {
+      "index.html": $html,
+      "app.js": { content: $js, encoding: "utf-8" }
+    }
+  }' | curl -sS --max-time 30 \
+  -X PUT "${AGENT_HUB_API_BASE_URL}/agent/apps/my-tool/bundle" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  -d @-
+
+# 2) ZIP 形式でデプロイ（ローカルディレクトリをまとめて送る場合）
+./infra/scripts/deploy_pwa_api.py my-tool ./path/to/my-tool-dir
+
+# 3) デプロイ済みファイル一覧・中身の取得（Git なし PWA を後から改修する用）
+curl -sS --max-time 15 \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  "${AGENT_HUB_API_BASE_URL}/agent/apps/my-tool/bundle?include_content=true"
+
+# 単一ファイル取得
+curl -sS --max-time 15 \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  "${AGENT_HUB_API_BASE_URL}/agent/apps/my-tool/bundle/app.js"
+
+# 4) デプロイ済みバンドルの削除
+curl -sS --max-time 15 \
+  -X DELETE \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  "${AGENT_HUB_API_BASE_URL}/agent/apps/my-tool/bundle"
+```
+
 ---
 
 ## 3. OpenClaw（ローカル）同期 CLI 呼び出し

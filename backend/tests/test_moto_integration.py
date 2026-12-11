@@ -21,7 +21,7 @@ except ImportError:
 import app
 import authorizer
 from common.ddb import from_ddb_item, to_ddb_item
-from fakes import make_agent_event, make_web_event
+from fakes import InMemoryCloudFrontClient, make_agent_event, make_web_event
 from handlers.memories import HISTORY_TTL_SECONDS
 
 _AWS_KWARGS = {
@@ -319,6 +319,73 @@ class MotoIntegrationTests(unittest.TestCase):
             ),
         )
         self.assertEqual(code_del_again, 404)
+
+    def test_app_bundles_with_real_s3(self) -> None:
+        s3 = boto3.client("s3", **_AWS_KWARGS)
+        cf = InMemoryCloudFrontClient()
+        bucket = "agent-hub-moto-web"
+        s3.create_bucket(
+            Bucket=bucket,
+            CreateBucketConfiguration={"LocationConstraint": "ap-northeast-1"},
+        )
+
+        # 1. デプロイ（DDB クライアント未指定でも動作することを確認）
+        res_put = app.lambda_handler(
+            make_agent_event(
+                "PUT",
+                "/agent/apps/moto-app/bundle",
+                body={
+                    "files": {
+                        "index.html": "<!doctype html><h1>Moto</h1>",
+                        "app.js": "console.log('ok');",
+                    }
+                },
+                deployable_apps=["moto-app"],
+            ),
+            None,
+            s3_client=s3,
+            cf_client=cf,
+            web_bucket=bucket,
+            distribution_id="EMOTO123",
+            now_fn=self._tick,
+        )
+        self.assertEqual(res_put["statusCode"], 200)
+
+        # 実 S3 オブジェクトの ContentType と CacheControl を確認
+        obj = s3.get_object(Bucket=bucket, Key="apps/moto-app/index.html")
+        self.assertEqual(obj["ContentType"], "text/html; charset=utf-8")
+        self.assertEqual(obj["CacheControl"], "no-cache")
+
+        # 2. 存在しない単一ファイル取得で実 NoSuchKey -> 404
+        res_404 = app.lambda_handler(
+            make_agent_event(
+                "GET",
+                "/agent/apps/moto-app/bundle/missing.js",
+                deployable_apps=["moto-app"],
+            ),
+            None,
+            s3_client=s3,
+            web_bucket=bucket,
+        )
+        self.assertEqual(res_404["statusCode"], 404)
+
+        # 3. 削除後に S3 が空になること
+        res_del = app.lambda_handler(
+            make_agent_event(
+                "DELETE",
+                "/agent/apps/moto-app/bundle",
+                deployable_apps=["moto-app"],
+            ),
+            None,
+            s3_client=s3,
+            cf_client=cf,
+            web_bucket=bucket,
+            distribution_id="EMOTO123",
+            now_fn=self._tick,
+        )
+        self.assertEqual(res_del["statusCode"], 200)
+        listed = s3.list_objects_v2(Bucket=bucket, Prefix="apps/moto-app/")
+        self.assertEqual(listed.get("Contents", []), [])
 
 
 if __name__ == "__main__":

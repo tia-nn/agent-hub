@@ -23,6 +23,7 @@ class AuthorizerTests(unittest.TestCase):
                         "sha256": hashlib.sha256(self.coding_token.encode()).hexdigest(),
                         "allowed_roles": ["shared", "coding"],
                         "allowed_apps": ["ideas"],
+                        "deployable_apps": ["*"],
                     },
                     {
                         "name": "openclaw-local",
@@ -42,6 +43,13 @@ class AuthorizerTests(unittest.TestCase):
         self.assertEqual(res["context"]["agent_name"], "antigravity")
         self.assertEqual(json.loads(res["context"]["allowed_roles"]), ["shared", "coding"])
         self.assertEqual(json.loads(res["context"]["allowed_apps"]), ["ideas"])
+        self.assertEqual(json.loads(res["context"]["deployable_apps"]), ["*"])
+
+        # deployable_apps 未指定の既存トークンは空配列にフォールバックする
+        sec_event = {"headers": {"Authorization": f"Bearer {self.secretary_token}"}}
+        sec_res = authorizer.lambda_handler(sec_event, None, ssm_client=self.ssm, now_fn=lambda: 1000.0)
+        self.assertTrue(sec_res["isAuthorized"])
+        self.assertEqual(json.loads(sec_res["context"]["deployable_apps"]), [])
 
     def test_invalid_or_missing_token_denied(self) -> None:
         for event in [

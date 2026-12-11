@@ -3,11 +3,13 @@ import { Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
 import * as authorizers from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import * as integrations from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as cognito from "aws-cdk-lib/aws-cognito";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
+import * as s3 from "aws-cdk-lib/aws-s3";
 import { Construct } from "constructs";
 
 export interface ApiConstructProps {
@@ -15,6 +17,8 @@ export interface ApiConstructProps {
   readonly userPool: cognito.IUserPool;
   readonly userPoolClient: cognito.IUserPoolClient;
   readonly distributionDomainName: string;
+  readonly webBucket: s3.IBucket;
+  readonly distribution: cloudfront.IDistribution;
   /** エージェントトークン定義を格納する SSM Parameter Store 名 */
   readonly agentTokensParamName?: string;
 }
@@ -58,13 +62,50 @@ export class ApiConstruct extends Construct {
       handler: "app.lambda_handler",
       code: lambda.Code.fromAsset(backendSrcPath),
       memorySize: 256,
-      timeout: Duration.seconds(15),
+      timeout: Duration.seconds(30),
       logGroup: apiLogGroup,
       environment: {
         TABLE_NAME: props.table.tableName,
+        WEB_BUCKET_NAME: props.webBucket.bucketName,
+        DISTRIBUTION_ID: props.distribution.distributionId,
       },
     });
     props.table.grantReadWriteData(this.apiFunction);
+
+    // PWA バンドル API 用に S3 の apps/* プレフィックスのみ最小権限で読み書き・削除を許可する
+    this.apiFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["s3:ListBucket"],
+        resources: [props.webBucket.bucketArn],
+        conditions: {
+          StringLike: {
+            "s3:prefix": ["apps/*"],
+          },
+        },
+      })
+    );
+    this.apiFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+        resources: [`${props.webBucket.bucketArn}/apps/*`],
+      })
+    );
+    // 多層防御: 管理画面 hub は CDK デプロイ専用とし、IAM 層でも上書き・削除を明示拒否する
+    this.apiFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.DENY,
+        actions: ["s3:PutObject", "s3:DeleteObject"],
+        resources: [`${props.webBucket.bucketArn}/apps/hub/*`],
+      })
+    );
+    this.apiFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["cloudfront:CreateInvalidation"],
+        resources: [
+          `arn:aws:cloudfront::${stack.account}:distribution/${props.distribution.distributionId}`,
+        ],
+      })
+    );
 
     this.authorizerFunction = new lambda.Function(this, "AuthorizerFunction", {
       runtime: lambda.Runtime.PYTHON_3_13,

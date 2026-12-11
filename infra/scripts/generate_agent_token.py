@@ -28,7 +28,12 @@ def main() -> int:
     parser.add_argument(
         "--apps",
         default="",
-        help="カンマ区切りの許可アプリスラッグ（例: ideas）",
+        help="カンマ区切りの汎用データ API 許可アプリスラッグ（例: ideas）",
+    )
+    parser.add_argument(
+        "--deployable-apps",
+        default="",
+        help="カンマ区切りの PWA バンドルデプロイ許可アプリスラッグ（例: * または ideas,my-tool）",
     )
     args = parser.parse_args()
 
@@ -42,6 +47,9 @@ def main() -> int:
         return 1
 
     apps = [a.strip() for a in args.apps.split(",") if a.strip()]
+    deployable_apps = [
+        a.strip() for a in args.deployable_apps.split(",") if a.strip()
+    ]
     token = secrets.token_urlsafe(32)
     sha256_hex = hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -50,6 +58,7 @@ def main() -> int:
         "sha256": sha256_hex,
         "allowed_roles": roles,
         "allowed_apps": apps,
+        "deployable_apps": deployable_apps,
     }
 
     print("=== 発行された平文トークン（各エージェント環境の AGENT_HUB_API_TOKEN 等に設定・Git 保存厳禁） ===")

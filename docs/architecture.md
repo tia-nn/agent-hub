@@ -176,7 +176,7 @@ flowchart TD
 2. **エージェント API 用認証（ロール権限・アプリ権限強制）**
    - **API Gateway Lambda Authorizer**: `/agent/*` エンドポイントに対し、`Authorization: Bearer <token>` を検証する。
    - **ロール可視性制御（`allowed_roles`）**: トークンごとに `allowed_roles`（読込・書込可能なロールスコープ）を紐づけ、**Memory と Artifact の双方で許可外のロール限定アイテム（例：`coding` トークンからの `secretary` / `uncensored` アイテム取得・書込）を API 層で物理的に遮断** する。
-   - **アプリ別アクセス制御（`allowed_apps`）**: トークンごとに `allowed_apps`（例：`["ideas"]`）を設定し、`/agent/apps/{slug}/records` による個別 PWA データへの最小権限アクセスを制御する。
+   - **アプリ別アクセス制御（`allowed_apps` / `deployable_apps`）**: トークンごとに `allowed_apps`（例：`["ideas"]`、汎用データ API 用）と `deployable_apps`（例：`["*"]` や特定 slug、PWA バンドル API 用・未指定時は `[]`）を設定し、最小権限アクセスを制御する。
    - トークンのハッシュ値およびスコープ定義は **AWS Systems Manager Parameter Store（SecureString）** に保持し、平文トークンをコードや Git に残さない。
    - ※**Meta Muse の外部 HTTP 連携仕様は未確認**（カスタムヘッダーの Bearer トークン対応か OAuth2 対応かは実機設定時に確認）。API Gateway HTTP API であれば Cognito JWT と Lambda Authorizer の双方を並存できる。
 
@@ -241,7 +241,7 @@ https://<cloudfront-domain>/
 #### 独立インストールと DB 連携の仕組み
 - **CloudFront Function によるサブディレクトリ `index.html` 補完**: S3 OAC（REST エンドポイント）構成では `/apps/<slug>/` へのアクセス時に S3 が自動で `index.html` を補完しないため、**CloudFront Function（Viewer Request）で `/apps/<slug>`・`/apps/<slug>/`・`/auth/callback` 等を `.../index.html` へリライト** して配信する。
 - **独立マニフェスト＆ Service Worker**: 各 `/apps/<app-slug>/manifest.webmanifest` で `id`・`start_url`・`scope` を自身のパスに限定し、`sw.js` も各サブパス配下で独立登録することで、Android / PC（Chrome 等）上でそれぞれ別のアプリとしてホーム画面・デスクトップへインストールできます（※**iOS 端末はサポート対象外**）。
-- **非公開 Artifact PWA のソース分離・個別デプロイ運用**: Public リポジトリ（`agent-hub`）には基盤コードと汎用 PWA（`/apps/hub/` 等）のみを置き、非公開・ロール限定の個人用 PWA は **ロール別の Private リポジトリ** で管理します。CDK の `BucketDeployment` は `prune: false` とし、Private リポジトリ側は `infra/scripts/deploy_pwa.sh`（`aws s3 sync --delete --cache-control no-cache` ＋ CloudFront Invalidation）で `/apps/<app-slug>/` 単位に個別デプロイします（必要に応じて推測困難な `app_slug` を採用し、HTML/JS 内に機密文言を書かない）。
+- **Artifact PWA のソース分離と API 経由デプロイ運用**: Public リポジトリ（`agent-hub`）には基盤コードと標準 PWA（`/apps/hub/` 等）のみを置き、`public` だが `agent-hub` に置かない個人ツールや `private_cloud` の非公開 PWA は **個人用 Private リポジトリ** または **Git なし（S3 正本）** で管理します。CDK の `BucketDeployment` は `prune: false` とし、各エージェント環境からは AWS ログイン不要の **PWA バンドル API（`PUT/POST/GET/DELETE /agent/apps/{slug}/bundle`、JSON / ZIP 両対応、`deployable_apps` 制御・予約 slug `hub` 保護）** または `infra/scripts/deploy_pwa_api.py` で個別デプロイします（コーディングを Antigravity へ委譲し、デプロイを依頼元エージェント環境で実行する運用にも対応。必要に応じて推測困難な `app_slug` を採用し、HTML/JS 内に機密文言を書かない）。
 - **汎用 DynamoDB データ API（ブラウザ・エージェント共通バックエンド）**: 個別 Artifact PWA（`/apps/ideas/` 等）が専用 Lambda を毎回書かなくても DB 連携できるよう、共通 DynamoDB 処理（`PK = APP#<slug>, SK = DATA#<key>`）へアクセスする 2 系統のエンドポイントを提供します。
   - ブラウザ向け（Cognito JWT 保護）: `/web/apps/{slug}/records`・`/web/apps/{slug}/records/{key}`
   - エージェント向け（Bearer トークン + `allowed_apps` 検証）: `/agent/apps/{slug}/records`・`/agent/apps/{slug}/records/{key}`

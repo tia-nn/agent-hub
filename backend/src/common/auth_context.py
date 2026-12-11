@@ -17,6 +17,7 @@ class AuthContext:
     principal: str
     allowed_roles: frozenset[str]
     allowed_apps: frozenset[str]
+    deployable_apps: frozenset[str] = frozenset()
 
     def can_read_roles(self, item_roles: list[str]) -> bool:
         """対象アイテムのロールと許可ロールに 1 つ以上重なりがあるか判定する。"""
@@ -29,6 +30,10 @@ class AuthContext:
     def can_access_app(self, slug: str) -> bool:
         """対象アプリの汎用データ API へアクセス可能か判定する。"""
         return "*" in self.allowed_apps or slug in self.allowed_apps
+
+    def can_deploy_app(self, slug: str) -> bool:
+        """対象アプリの PWA バンドルをデプロイ・管理可能か判定する。"""
+        return "*" in self.deployable_apps or slug in self.deployable_apps
 
 
 def _parse_str_list(raw: Any) -> list[str] | None:
@@ -64,12 +69,13 @@ def extract_auth_context(event: dict[str, Any], channel: str) -> AuthContext | N
         sub = claims.get("sub")
         if not isinstance(sub, str) or not sub.strip():
             return None
-        # 個人専用 Cognito ユーザーは全ロール・全アプリにアクセスできる
+        # 個人専用 Cognito ユーザーは全ロール・全アプリにアクセス・デプロイできる
         return AuthContext(
             channel="web",
             principal=sub.strip(),
             allowed_roles=frozenset(VALID_ROLES),
             allowed_apps=frozenset({"*"}),
+            deployable_apps=frozenset({"*"}),
         )
 
     if channel == "agent":
@@ -81,7 +87,9 @@ def extract_auth_context(event: dict[str, Any], channel: str) -> AuthContext | N
             return None
         roles = _parse_str_list(lambda_ctx.get("allowed_roles"))
         apps = _parse_str_list(lambda_ctx.get("allowed_apps"))
-        if roles is None or apps is None:
+        raw_deployable = lambda_ctx.get("deployable_apps")
+        deployable = [] if raw_deployable is None else _parse_str_list(raw_deployable)
+        if roles is None or apps is None or deployable is None:
             return None
         # 不明なロール名を混入させないよう有効ロールのみ抽出する
         valid_roles = frozenset(r for r in roles if r in VALID_ROLES)
@@ -92,6 +100,7 @@ def extract_auth_context(event: dict[str, Any], channel: str) -> AuthContext | N
             principal=agent_name.strip(),
             allowed_roles=valid_roles,
             allowed_apps=frozenset(apps),
+            deployable_apps=frozenset(deployable),
         )
 
     return None

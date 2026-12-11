@@ -185,6 +185,95 @@ class InMemorySSMClient:
         return {"Parameter": {"Name": Name, "Value": self.params[Name]}}
 
 
+class _BytesBody:
+    """boto3 S3 get_object の StreamingBody 互換ラッパー。"""
+
+    def __init__(self, data: bytes) -> None:
+        self._data = data
+
+    def read(self, amt: int | None = None) -> bytes:
+        if amt is None:
+            return self._data
+        return self._data[:amt]
+
+
+class InMemoryS3Client:
+    """S3 の主要操作を再現するインメモリフェイク。"""
+
+    def __init__(self) -> None:
+        self.objects: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def put_object(
+        self,
+        Bucket: str,
+        Key: str,
+        Body: bytes,
+        ContentType: str = "application/octet-stream",
+        CacheControl: str = "",
+    ) -> dict[str, Any]:
+        self.objects[(Bucket, Key)] = {
+            "Body": bytes(Body),
+            "ContentType": ContentType,
+            "CacheControl": CacheControl,
+        }
+        return {}
+
+    def get_object(self, Bucket: str, Key: str) -> dict[str, Any]:
+        entry = self.objects.get((Bucket, Key))
+        if entry is None:
+            raise FakeClientError("NoSuchKey", f"Key {Key} not found")
+        return {
+            "Body": _BytesBody(entry["Body"]),
+            "ContentType": entry["ContentType"],
+            "CacheControl": entry["CacheControl"],
+        }
+
+    def delete_object(self, Bucket: str, Key: str) -> dict[str, Any]:
+        self.objects.pop((Bucket, Key), None)
+        return {}
+
+    def list_objects_v2(
+        self,
+        Bucket: str,
+        Prefix: str = "",
+        ContinuationToken: str | None = None,
+    ) -> dict[str, Any]:
+        matched = [
+            {
+                "Key": k,
+                "Size": len(v["Body"]),
+            }
+            for (b, k), v in sorted(self.objects.items())
+            if b == Bucket and k.startswith(Prefix)
+        ]
+        return {
+            "Contents": matched,
+            "IsTruncated": False,
+        }
+
+
+class InMemoryCloudFrontClient:
+    """CloudFront create_invalidation を記録するインメモリフェイク。"""
+
+    def __init__(self) -> None:
+        self.invalidations: list[dict[str, Any]] = []
+
+    def create_invalidation(
+        self,
+        DistributionId: str,
+        InvalidationBatch: dict[str, Any],
+    ) -> dict[str, Any]:
+        inv_id = f"INV-{len(self.invalidations) + 1:04d}"
+        self.invalidations.append(
+            {
+                "DistributionId": DistributionId,
+                "InvalidationBatch": InvalidationBatch,
+                "Id": inv_id,
+            }
+        )
+        return {"Invalidation": {"Id": inv_id, "Status": "InProgress"}}
+
+
 def make_web_event(
     method: str,
     path: str,
@@ -214,22 +303,29 @@ def make_agent_event(
     agent_name: str = "antigravity",
     allowed_roles: list[str] | None = None,
     allowed_apps: list[str] | None = None,
+    deployable_apps: list[str] | None = None,
+    headers: dict[str, str] | None = None,
+    is_base64_encoded: bool = False,
 ) -> dict[str, Any]:
     """Lambda Authorizer 経由の HTTP API v2.0 イベントを生成する。"""
     roles = ["shared", "coding"] if allowed_roles is None else allowed_roles
     apps = ["ideas"] if allowed_apps is None else allowed_apps
+    lambda_ctx: dict[str, Any] = {
+        "agent_name": agent_name,
+        "allowed_roles": json.dumps(roles),
+        "allowed_apps": json.dumps(apps),
+    }
+    if deployable_apps is not None:
+        lambda_ctx["deployable_apps"] = json.dumps(deployable_apps)
+
     event: dict[str, Any] = {
         "rawPath": path,
         "queryStringParameters": query,
+        "headers": headers or {},
+        "isBase64Encoded": is_base64_encoded,
         "requestContext": {
             "http": {"method": method},
-            "authorizer": {
-                "lambda": {
-                    "agent_name": agent_name,
-                    "allowed_roles": json.dumps(roles),
-                    "allowed_apps": json.dumps(apps),
-                }
-            },
+            "authorizer": {"lambda": lambda_ctx},
         },
     }
     if body is not None:

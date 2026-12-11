@@ -38,6 +38,8 @@ export class AgentHubStack extends Stack {
       userPool: auth.userPool,
       userPoolClient: auth.userPoolClient,
       distributionDomainName: web.distribution.distributionDomainName,
+      webBucket: web.bucket,
+      distribution: web.distribution,
       agentTokensParamName: props.agentTokensParamName,
     });
 

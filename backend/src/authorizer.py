@@ -105,11 +105,13 @@ def lambda_handler(
     agent_name = matched.get("name")
     allowed_roles = matched.get("allowed_roles")
     allowed_apps = matched.get("allowed_apps", [])
+    deployable_apps = matched.get("deployable_apps", [])
     if (
         not isinstance(agent_name, str)
         or not agent_name.strip()
         or not isinstance(allowed_roles, list)
         or not isinstance(allowed_apps, list)
+        or not isinstance(deployable_apps, list)
     ):
         return {"isAuthorized": False}
 
@@ -119,5 +121,6 @@ def lambda_handler(
             "agent_name": agent_name.strip(),
             "allowed_roles": json.dumps(allowed_roles, ensure_ascii=False),
             "allowed_apps": json.dumps(allowed_apps, ensure_ascii=False),
+            "deployable_apps": json.dumps(deployable_apps, ensure_ascii=False),
         },
     }
