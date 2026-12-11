@@ -35,7 +35,7 @@ description: >-
 1. **外部クラウドへ一切出さない完全ローカル推論が必要** → **OpenClaw（ローカル / LM Studio）** へ OpenClaw CLI で同期呼出（LM Studio 直叩きなし、クレデンシャル受け渡しは行わない）。
 2. **無検閲・表現制約緩和が必要 (`uncensored`)** → すべて **OpenClaw（ローカル）** へ OpenClaw CLI で同期移譲する（**Antigravity から Featherless AI を直接呼ばない**。大規模推論時は OpenClaw 側が同一 Identity/Soul のパワーアップモード〔Featherless AI バックエンド、クレデンシャル送信禁止〕で処理する）。
 3. **コーディング・開発 (`coding`)**:
-   - 常駐エージェント（Meta Muse / OpenClaw）の **自 VM 内で Antigravity（ステートレス CLI）を同期実行** する（自 VM 内クレデンシャル参照可。ただし GitHub / AWS / Featherless AI / Muse メールへの転記・送信は禁止）。
+   - 常駐エージェント（Meta Muse / OpenClaw）の **自 VM 内で Antigravity（CLI）をオンデマンドで同期実行** する（独自 VM を持たず実行先環境を借りて動作し、セッション継続も可。自 VM 内クレデンシャル参照可だが、GitHub / AWS / Featherless AI / Muse メールへの転記・送信は禁止）。
    - Antigravity IDE（ローカル作業中）から秘書エージェントへ依頼する場合は、OpenClaw（同期 CLI）または Meta Muse（Muse メール）へ移譲する。
 4. **スマホ起点・スケジュール/メール/外部サービス操作 (`secretary`)** → **Meta Muse**（**Muse メール経由**・認証情報・クレデンシャル送信禁止）。
 
@@ -58,7 +58,7 @@ description: >-
   - `/apps/<app_slug>/`（Android / PC Chrome 等向け・**iOS 対象外**）として構築し、管理画面 PWA（`/apps/hub/`、2タブ構成）から一覧・起動できるようにする。
   - 厳格な CSP（`script-src 'self'`）に適合させるため、**`index.html` + `app.js` 分離構成（インライン `<script>` 禁止）** とし、Markdown 描画時は必ず **`DOMPurify`** を通す。
 - **Memory / Artifact の保存先（2層分離）**:
-  - `private_cloud` / `public` な Memory や Artifact メタデータは API 経由で AWS DynamoDB へ登録・更新する（Artifact でも必ず `role_scopes` を明示指定する）。非公開 PWA のソースコードは Public `agent-hub` に置かず、ロール別 Private リポジトリから `infra/scripts/deploy_pwa.sh` で個別デプロイする。
+  - `private_cloud` / `public` な Memory や Artifact メタデータは API 経由で AWS DynamoDB へ登録・更新する（Artifact でも必ず `role_scopes` を明示指定する）。非公開 PWA のソースコードは Public `agent-hub` に置かず、個人用 Private リポジトリまたは Git なし（S3 正本）から PWA バンドル API（`/agent/apps/{slug}/bundle` / `infra/scripts/deploy_pwa_api.py`）で個別デプロイする。
   - **GitHub へ公開してよい設計・汎用資料（`public`）のみ**: `artifacts/YYYYMMDD_<slug>.md` としてリポジトリへ保存可能。
 
 ---

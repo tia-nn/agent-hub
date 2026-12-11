@@ -4,15 +4,15 @@
 
 ---
 
-## 1. エージェント区分（常駐 / ステートレス）と 3ロールの責務境界
+## 1. エージェント区分（常駐 / オンデマンド）と 3ロールの責務境界
 
-本基盤では、3つのエージェントを **`secretary`（秘書）**・**`coding`（コーディング・技術タスク）**・**`uncensored`（無検閲）** の3ロールに分類し、実行ライフサイクル上 **常駐エージェント**（状態・窓口・常駐 VM を持つ）と **ステートレスエージェント**（常駐 VM 内で都度起動され 1 タスク完結で終了する）に区分しています。
+本基盤では、3つのエージェントを **`secretary`（秘書）**・**`coding`（コーディング・技術タスク）**・**`uncensored`（無検閲）** の3ロールに分類し、実行環境の持ち方によって **常駐エージェント**（独自の常駐 VM・窓口を持つ）と **オンデマンドエージェント**（独自 VM を持たず、常駐 VM やユーザー環境上で動作し、セッション継続も可能）に区分しています。
 
 | エージェント | 区分 | 担当ロール | 識別子（`author_agent`） | 主担当・強み | やらないこと（他ロールへ移譲） | 実行環境・バックエンド |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Meta Muse** | **常駐** | `secretary` | `meta-muse` | 個人秘書①・スマホ窓口・日常管理・外部サービス操作（スケジュール・メール・SNS 等）・**クラウド側常駐 VM でのステートレス Antigravity 実行** | ローカルコード編集の直接実行、認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論 | スマホアプリ ＋ **クラウド側常駐 VM**（外部からは **Muse メール経由**） |
-| **OpenClaw（ローカル）** | **常駐** | `secretary` / `uncensored` | `openclaw-local` | 個人秘書②・無検閲ロールの統合窓口・完全ローカル推論・大規模推論（パワーアップモード）・**自 VM 内でのステートレス Antigravity 実行** | 大規模コード実装の自前処理（自 VM 内の `coding` へ移譲）、クレデンシャル・接続秘匿情報の外部／Featherless バックエンド送信 | Windows デスクトップ **ローカル常駐 VM**（OpenClaw CLI）<br>・通常：**LM Studio**（API 直叩きなし）<br>・パワーアップ：**Featherless AI** |
-| **Antigravity** | **ステートレス** | `coding` | `antigravity` | コーディング、AWS 基盤（CDK TypeScript / Lambda Python）開発・デプロイ、独立 PWA 開発、テスト、CLI 実行、API 経由の Artifacts/Memory 管理 | 日常の外部サービス操作（Gmail 等）、無検閲・表現制約緩和が要る推論（Featherless AI 直叩きも含め禁止）、スマホ起点の即時窓口 | **常駐エージェント（Meta Muse / OpenClaw）の VM 内で同期 CLI 実行**<br>（※ローカルの Antigravity IDE は発信元として秘書エージェントへ依頼可） |
+| **Meta Muse** | **常駐** | `secretary` | `meta-muse` | 個人秘書①・スマホ窓口・日常管理・外部サービス操作（スケジュール・メール・SNS 等）・**クラウド側常駐 VM でのオンデマンド Antigravity 実行** | ローカルコード編集の直接実行、認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論 | スマホアプリ ＋ **クラウド側常駐 VM**（外部からは **Muse メール経由**） |
+| **OpenClaw（ローカル）** | **常駐** | `secretary` / `uncensored` | `openclaw-local` | 個人秘書②・無検閲ロールの統合窓口・完全ローカル推論・大規模推論（パワーアップモード）・**自 VM 内でのオンデマンド Antigravity 実行** | 大規模コード実装の自前処理（自 VM 内の `coding` へ移譲）、クレデンシャル・接続秘匿情報の外部／Featherless バックエンド送信 | Windows デスクトップ **ローカル常駐 VM**（OpenClaw CLI）<br>・通常：**LM Studio**（API 直叩きなし）<br>・パワーアップ：**Featherless AI** |
+| **Antigravity** | **オンデマンド** | `coding` | `antigravity` | コーディング、AWS 基盤（CDK TypeScript / Lambda Python）開発・デプロイ、独立 PWA 開発、テスト、CLI 実行、API 経由の Artifacts/Memory 管理 | 日常の外部サービス操作（Gmail 等）、無検閲・表現制約緩和が要る推論（Featherless AI 直叩きも含め禁止）、スマホ起点の即時窓口 | **独自 VM を持たず、常駐エージェント（Meta Muse / OpenClaw）の VM 内またはユーザー環境（IDE）上で動作**（セッション継続可） |
 
 > [!NOTE]
 > **システムプロンプト（Identity / Soul）の委譲と Featherless AI の位置づけ**
@@ -30,7 +30,7 @@
 | **`public`** | 公開可能な設計書・ルール・テンプレート・汎用コード | GitHub パブリックリポジトリ / AWS DynamoDB | 全エージェント |
 | **`private_cloud`** | 個人専用の共通メモリ、進行中プロジェクト方針、非公開 Artifacts、**クレデンシャルを含まない無検閲／極秘相談** | **AWS 個人専用クラウド**（DynamoDB + 認証付き独立 PWA 群） | 認証済みエージェント（`allowed_roles` / `allowed_apps` の範囲のみ）。**OpenClaw パワーアップモード（Featherless AI）への送信可**。GitHub 公開は禁止 |
 
-- **クレデンシャル管理の委譲**: API キー、パスワード、秘密鍵、AWS トークン、VPN 設定詳細、自宅 LAN IP・機器型番等のクレデンシャル／接続秘匿情報は各常駐環境独自の仕組みで管理し、`agent-hub`（GitHub・AWS・Featherless AI・Muse メール・エージェント間 CLI 通信）には保存・送信・転記しない（ステートレス実行時に自 VM 内のクレデンシャルを参照すること自体は可）。
+- **クレデンシャル管理の委譲**: API キー、パスワード、秘密鍵、AWS トークン、VPN 設定詳細、自宅 LAN IP・機器型番等のクレデンシャル／接続秘匿情報は各常駐環境独自の仕組みで管理し、`agent-hub`（GitHub・AWS・Featherless AI・Muse メール・エージェント間 CLI 通信）には保存・送信・転記しない（オンデマンド実行時に自 VM 内のクレデンシャルを参照すること自体は可）。
 
 ---
 
@@ -42,17 +42,17 @@
 
 ### 3.1 発信元 × 宛先 連携マトリクス
 
-| 発信元 ＼ 宛先 | OpenClaw（ローカル・常駐）<br>（LM Studio / Featherless AI） | Antigravity（ステートレス）<br>（`coding` CLI） | Meta Muse（常駐） | AWS 個人専用クラウド API |
+| 発信元 ＼ 宛先 | OpenClaw（ローカル・常駐）<br>（LM Studio / Featherless AI） | Antigravity（オンデマンド）<br>（`coding` CLI） | Meta Muse（常駐） | AWS 個人専用クラウド API |
 | :--- | :--- | :--- | :--- | :--- |
 | **Antigravity（IDE / CLI）**<br>（`coding`） | **同期 CLI**<br>（自宅 VPN 経由 SSH 等 ※未確認。Featherless 直叩き禁止） | —（自己実行） | **非同期**<br>（Muse メール経由・認証情報禁止） | **同期 HTTP**<br>（`coding` / `shared` + `allowed_apps`） |
 | **OpenClaw（ローカル・常駐）**<br>（Windows / `secretary`②・`uncensored`） | —（自己実行。大規模推論はパワーアップモード、クレデンシャル禁止） | **自 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可 ※CLI 仕様未確認） | **非同期**<br>（Muse メール経由・認証情報禁止） | **同期 HTTP**<br>（`secretary` / `uncensored` / `shared` + `allowed_apps`） |
 | **Meta Muse（常駐）**<br>（スマホ ＋ クラウド常駐 VM / `secretary`①） | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由） | **クラウド常駐 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可 ※CLI 仕様未確認） | —（自己実行） | **同期 HTTP**（目標）<br>（`secretary` / `shared` + `allowed_apps` ※認証仕様未確認） |
 
-### 3.2 ステートレス実行モデル（常駐 VM 内での Antigravity 実行）
+### 3.2 オンデマンド実行モデル（常駐 VM・ユーザー環境での Antigravity 実行）
 
-- **常駐 VM 内での同期 CLI 実行**: コーディング・PWA 作成・スクリプト実行・技術調査等の `coding` タスクは、依頼元の常駐エージェント（**Meta Muse のクラウド常駐 VM** または **OpenClaw のローカル常駐 VM**）の内部で **Antigravity CLI** を同期実行して完結させます。
-- **クレデンシャルと成果物**: ステートレス実行時に自 VM 内のクレデンシャルを参照できることは許容し、永続化したいデータ・成果物は AWS 個人専用クラウド（DynamoDB / S3）または Git リポジトリへ残します。
-- **Antigravity IDE（ローカル作業）の扱い**: 人間がローカルで使う Antigravity IDE は外部から呼び出す宛先にはせず、**発信元**として OpenClaw（同期 CLI）や Meta Muse（Muse メール）へタスクを依頼します。
+- **独自 VM を持たず実行先環境で動作**: Antigravity は独自の常駐 VM を持たないため、依頼元の常駐エージェント（**Meta Muse のクラウド常駐 VM** または **OpenClaw のローカル常駐 VM**）や **ユーザー環境（IDE）** の上で動作します。実行先環境上で **セッションを継続することも可能** です。
+- **クレデンシャルと成果物**: 実行時に自 VM 内のクレデンシャルを参照できることは許容し、共有・永続化したいデータ・成果物は AWS 個人専用クラウド（DynamoDB / S3）または Git リポジトリへ残します。
+- **Antigravity IDE（ユーザー環境）の扱い**: 人間がローカルで使う Antigravity IDE は外部から呼び出す宛先にはせず、**発信元**として OpenClaw（同期 CLI）や Meta Muse（Muse メール）へタスクを依頼します。
 
 ---
 
@@ -62,7 +62,7 @@
 
 1. **完全ローカル推論の要否（最優先）**: 外部クラウド推論へ一切出したくない内容 → **OpenClaw（ローカル / LM Studio）** で処理。
 2. **コード実行・開発・CLI 操作の要否（`coding`）**:
-   - 常駐エージェント（Meta Muse / OpenClaw）の **自 VM 内で Antigravity（ステートレス CLI）を同期実行**。
+   - 常駐エージェント（Meta Muse / OpenClaw）の **自 VM 内で Antigravity（CLI）をオンデマンドで同期実行**（セッション継続可）。
 3. **無検閲・表現制約の緩和要否（`uncensored`）**:
    - 窓口は **OpenClaw（ローカル）** に一本化。
    - ローカル LLM の性能を超える長文・複雑な推論・高品質な創作は、同一 Identity / Soul の **パワーアップモード（Featherless AI バックエンド）** で処理。
@@ -107,7 +107,7 @@ OpenClaw（ローカル）で通常モード（LM Studio）からパワーアッ
 
 - **OpenClaw（ローカル）CLI 仕様**: 具体的な実行コマンド・サブコマンド・引数、および Identity / Soul を維持したまま LM Studio ↔ Featherless AI を切り替える CLI フラグ・設定方法（未確認）。
 - **Linux → Windows 到達経路**: Antigravity ワークスペースから Windows デスクトップ上の OpenClaw CLI を同期実行するための経路（自宅 VPN 経由 SSH ラッパー等。確認後に呼び出し元の環境変数 `OPENCLAW_LOCAL_CLI` へ設定）（未確認）。
-- **Antigravity（ステートレス）の非対話 CLI 仕様**: 常駐 VM（Meta Muse / OpenClaw）内で Antigravity CLI を同期実行する際のコマンド仕様（未確認）。
+- **Antigravity（オンデマンド）の非対話 CLI 仕様**: 常駐 VM（Meta Muse / OpenClaw）内で Antigravity CLI を同期実行・セッション継続する際のコマンド仕様（未確認）。
 - **Meta Muse の外部 HTTP 連携仕様**: カスタムヘッダーの Bearer トークン対応か OAuth2（Cognito）対応か（未確認。AWS API Gateway HTTP API 側では双方の並存に対応可能）。
 
 ---

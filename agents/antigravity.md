@@ -1,6 +1,6 @@
 # Antigravity 用運用ガイド
 
-Antigravity は本マルチエージェント基盤における **`coding` ロール（ステートレスなコーディング・AWS 基盤構築・独立 PWA 開発・API/CLI 実行ワーカー）** です。共通憲法は [AGENTS.md](../AGENTS.md)、設計詳細は [docs/architecture.md](../docs/architecture.md) を参照してください。
+Antigravity は本マルチエージェント基盤における **`coding` ロール（独自 VM を持たず、常駐エージェント VM・ユーザー環境上でオンデマンド動作するコーディング・AWS 基盤構築・独立 PWA 開発・API/CLI 実行担当）** です。共通憲法は [AGENTS.md](../AGENTS.md)、設計詳細は [docs/architecture.md](../docs/architecture.md) を参照してください。
 
 ## 1. 役割と担当範囲
 - **担当ロール**: `coding`（識別子 `author_agent`: `antigravity`）
@@ -14,10 +14,10 @@ Antigravity は本マルチエージェント基盤における **`coding` ロ�
 
 ---
 
-## 2. 実行モデル（ステートレス実行と IDE からの依頼）
+## 2. 実行モデル（オンデマンド実行と IDE からの依頼）
 
-1. **ステートレス実行（常駐エージェント VM 内）**: 常駐エージェント（**Meta Muse のクラウド常駐 VM** または **OpenClaw のローカル常駐 VM**）の内部で Antigravity CLI として同期実行され、1 タスク完結で終了する（※具体的な非対話コマンドは実機未確認）。実行時は自 VM 内のクレデンシャル参照可（外部・DB・メール転記は禁止）。
-2. **Antigravity IDE（ローカル作業時の発信元）**: 人間がローカル端末で開いている Antigravity IDE は外部から呼び出す宛先にはしないが、**発信元**として OpenClaw（同期 CLI）や Meta Muse（Muse メール）へタスクを依頼できる。
+1. **オンデマンド実行（常駐エージェント VM 内）**: 独自の常駐 VM を持たないため、常駐エージェント（**Meta Muse のクラウド常駐 VM** または **OpenClaw のローカル常駐 VM**）の内部で Antigravity CLI として同期実行される（※具体的な非対話コマンドは実機未確認）。実行先 VM 上でセッションを継続することも可能で、自 VM 内のクレデンシャル参照可（外部・DB・メール転記は禁止）。
+2. **Antigravity IDE（ローカル作業時の発信元）**: 人間がローカル端末のユーザー環境で開いている Antigravity IDE は外部から呼び出す宛先にはしないが、**発信元**として OpenClaw（同期 CLI）や Meta Muse（Muse メール）へタスクを依頼できる。
 
 ---
 
@@ -40,7 +40,7 @@ Antigravity は本マルチエージェント基盤における **`coding` ロ�
 
 1. **AWS 個人専用クラウド API**
    - 実行環境の環境変数 `AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` を用い、`curl` + `jq` で呼び出す。
-   - Memory 更新時は `POST`（新規）と `PUT`（`expected_version` 指定）を使い分ける。Artifact 登録時は必ず `role_scopes` を明示指定する（未指定は `400`）。非公開 PWA のソースはロール別 Private リポジトリで管理し、`infra/scripts/deploy_pwa.sh` で個別デプロイする。
+   - Memory 更新時は `POST`（新規）と `PUT`（`expected_version` 指定）を使い分ける。Artifact 登録時は必ず `role_scopes` を明示指定する（未指定は `400`）。非公開 PWA のソースは個人用 Private リポジトリまたは Git なし（S3 正本）で管理し、PWA バンドル API（`/agent/apps/{slug}/bundle` / `infra/scripts/deploy_pwa_api.py`）で個別デプロイする。
 2. **OpenClaw（ローカル）を呼ぶとき（同期 CLI）**
    - 外部クラウドへ出さない完全ローカル推論や、無検閲・表現制約緩和が必要な推論（大規模推論時は OpenClaw 側のパワーアップモード〔Featherless AI バックエンド〕を使用）の窓口として **OpenClaw CLI 経由で同期呼び出し** する（LM Studio 直叩きなし、環境変数 `OPENCLAW_LOCAL_CLI` を使用。具体コマンド・到達経路は実機未確認）。
    - クレデンシャルはエージェント間で受け渡さない。

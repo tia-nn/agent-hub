@@ -14,9 +14,9 @@
 
 ## 設計ハイライト（詳細は正本ドキュメントを参照）
 
-- **エージェント区分（常駐 / ステートレス）と 3ロール**:
-  - **常駐エージェント**: Meta Muse（`secretary`・スマホ窓口 / クラウド常駐 VM）、OpenClaw ローカル（`secretary` / `uncensored`・ローカル常駐 VM）
-  - **ステートレスエージェント**: Antigravity（`coding`・常駐エージェントの VM 内で同期 CLI 実行。※ローカルの Antigravity IDE からも秘書エージェントへ依頼可能）
+- **エージェント区分（常駐 / オンデマンド）と 3ロール**:
+  - **常駐エージェント（独自 VM あり）**: Meta Muse（`secretary`・スマホ窓口 / クラウド常駐 VM）、OpenClaw ローカル（`secretary` / `uncensored`・ローカル常駐 VM）
+  - **オンデマンドエージェント（独自 VM なし）**: Antigravity（`coding`・常駐エージェントの VM 内やユーザー環境〔IDE〕上で動作し、セッション継続も可能）
   - 秘書・無検閲ロールのペルソナ／システムプロンプトは **各エージェント側（Meta Muse / OpenClaw ローカル）の Identity / Soul** に委譲します。
   - **OpenClaw（ローカル）** は同じ Identity / Soul のまま、外部クラウドへ一切出さない通常モード（**LM Studio**）と大規模推論向けのパワーアップモード（**Featherless AI** バックエンド、クレデンシャル送信禁止・極秘相談等の `private_cloud` は送信可）を使い分けます（Antigravity から Featherless AI を直接呼び出しません）。
 - **2軸（Artifacts / Memory）**:

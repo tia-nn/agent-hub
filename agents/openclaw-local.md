@@ -56,7 +56,7 @@ Antigravity 等の他端末（Linux 等）から呼び出す場合は、**OpenCl
 ## 4. 他ロールへの振り分けルール
 
 - **コーディング・技術タスク（`coding` ロール / Antigravity）**:
-  - OpenClaw（ローカル）の **自 VM 内で Antigravity（ステートレス CLI）を同期実行** して完結させる（自 VM 内のクレデンシャル参照は可。ただし GitHub / AWS / Featherless AI / 外部メールへの転記・送信は禁止）。
+  - OpenClaw（ローカル）の **自 VM 内で Antigravity（CLI）をオンデマンドで同期実行** する（実行先 VM 上でセッション継続可、自 VM 内のクレデンシャル参照も可。ただし GitHub / AWS / Featherless AI / 外部メールへの転記・送信は禁止）。
 - **日常窓口・外部サービス操作（`secretary` ロール① / Meta Muse）**:
   - 外部サービス連携やスケジュール等の実操作を依頼する場合は **Muse メール経由** で送る（認証情報・クレデンシャルは送信禁止）。
 
