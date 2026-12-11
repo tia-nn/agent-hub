@@ -146,7 +146,7 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 | `author_agent` | 必須 | `antigravity` / `meta-muse` / `openclaw-local` / `user`（最大 128 文字） |
 | `status` | 任意（既定 `active`） | `draft` → `active` → `archived` |
 | `sensitivity` | 任意（既定 `private_cloud`） | `public` / `private_cloud`（これ以外の値は `400` 拒否） |
-| `role_scopes` | **必須** | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]` の 1 件以上。うっかり全ロール共有を防ぐため省略不可 |
+| `role_scopes` | **必須** | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]` の 1 件以上。うっかり全ロール共有を防ぐため省略不可（`task` は AWS 非接続のため対象外） |
 | `artifact_kind` | 任意（既定 `doc`） | `pwa` / `doc` |
 | `app_slug` | `pwa` 時必須 | 小文字英数字とハイフン 1〜64 文字（例：`hub`, `my-tool`） |
 | `related_ids` | 任意 | 関連 Artifact / Memory ID の文字列配列 |

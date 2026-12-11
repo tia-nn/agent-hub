@@ -1,6 +1,6 @@
 # agent-hub
 
-複数の AI エージェント（**Antigravity** / **Meta Muse** / **OpenClaw（ローカル）**）を **3つのロール（`secretary` / `coding` / `uncensored`）** に分け、**同期ファースト**の連携と **2軸（Artifacts / Memory）** の管理を行う基盤リポジトリです。
+複数の AI エージェント（**Antigravity** / **Meta Muse** / **OpenClaw（ローカル）** / **Gemini Tasks**）を **4つのロール（`secretary` / `coding` / `uncensored` / `task`）** に分け、**同期ファースト**の連携と **2軸（Artifacts / Memory）** の管理を行う基盤リポジトリです。
 
 共通 MCP サーバーの新設は行わず、**AWS 上の個人専用 REST API（API Gateway + Lambda Python + DynamoDB：構築・デプロイ済み、実運用中）** と各環境で利用可能な既存 CLI（`git`, `gh`, `curl`, `cdk`, OpenClaw CLI 等）・OpenAI 互換 API・既存コネクター/MCP を組み合わせて運用します。
 
@@ -14,9 +14,10 @@
 
 ## 設計ハイライト（詳細は正本ドキュメントを参照）
 
-- **エージェント区分（常駐 / オンデマンド）と 3ロール**:
+- **エージェント区分（常駐 / オンデマンド / 非同期定期）と 4ロール**:
   - **常駐エージェント（独自 VM あり）**: Meta Muse（`secretary`・スマホ窓口 / クラウド常駐 VM）、OpenClaw ローカル（`secretary` / `uncensored`・ローカル常駐 VM）
   - **オンデマンドエージェント（独自 VM なし）**: Antigravity（`coding`・常駐エージェントの VM 内やユーザー環境〔IDE〕上で動作し、セッション継続も可能）
+  - **非同期（定期）エージェント**: Gemini Tasks（`task`・1日4回巡回の非同期バッチ・Google Workspace 作業・重い調査。Google スプレッドシート＋ドライブキュー経由）
   - 秘書・無検閲ロールのペルソナ／システムプロンプトは **各エージェント側（Meta Muse / OpenClaw ローカル）の Identity / Soul** に委譲します。
   - **OpenClaw（ローカル）** は同じ Identity / Soul のまま、外部クラウドへ一切出さない通常モード（**LM Studio**）と大規模推論向けのパワーアップモード（**Featherless AI** バックエンド、クレデンシャル送信禁止・極秘相談等の `private_cloud` は送信可）を使い分けます（Antigravity から Featherless AI を直接呼び出しません）。
 - **2軸（Artifacts / Memory）**:
@@ -37,7 +38,7 @@
 
 ```text
 agent-hub/
-├── AGENTS.md                         # 全エージェント共通の憲法（3ロール・機密2層・基本規約）
+├── AGENTS.md                         # 全エージェント共通の憲法（4ロール・機密2層・基本規約）
 ├── README.md                         # 本ファイル（概要・ディレクトリ・セットアップ案内）
 ├── .gitignore                        # 秘密鍵・一時環境変数ファイル・.venv/ 等を除外
 ├── docs/
@@ -50,7 +51,7 @@ agent-hub/
 ├── .agents/skills/                   # 全エージェント共通スキル
 │   ├── agent-hub-artifacts/          # Artifacts（独立 PWA / doc・バンドル API・汎用データ API）スキル
 │   │   └── SKILL.md
-│   └── agent-hub-delegation/         # タスク移譲（3ロール判定・連携実行）スキル
+│   └── agent-hub-delegation/         # タスク移譲（4ロール判定・連携実行）スキル
 │       └── SKILL.md
 ├── templates/
 │   ├── artifact.md                   # Artifact テンプレート（GitHub / DynamoDB 共通スキーマ）
@@ -68,12 +69,12 @@ agent-hub/
 ## 初回セットアップ手順
 
 ### 1. 各エージェント環境へのリポジトリ clone と共通スキルの配置
-各エージェント（**Meta Muse** / **OpenClaw ローカル** / **Antigravity**）は、共通スキル経由で本リポジトリの `docs/` を参照して動作します。各エージェントの実行環境で以下を行ってください。
+各エージェント（**Meta Muse** / **OpenClaw ローカル** / **Antigravity**）は、共通スキル経由で本リポジトリの `docs/` を参照して動作します（※**Gemini Tasks** は `git clone`・スキル配置の対象外で、個人 Google ドライブ上のキュー設定のみで運用します）。各エージェントの実行環境で以下を行ってください。
 
 1. **リポジトリの clone**: 各環境へ本リポジトリを `git clone` し、clone 先パスを環境変数 `AGENT_HUB_DIR` に設定する。
 2. **共通スキルの配置**: 以下の 2 つのスキルを、各エージェントのスキル配置先へ配置する（シンボリックリンクまたはコピー）。
    - [.agents/skills/agent-hub-artifacts/](./.agents/skills/agent-hub-artifacts/SKILL.md)（Artifacts・独立 PWA・汎用データ API）
-   - [.agents/skills/agent-hub-delegation/](./.agents/skills/agent-hub-delegation/SKILL.md)（3ロール間のタスク移譲）
+   - [.agents/skills/agent-hub-delegation/](./.agents/skills/agent-hub-delegation/SKILL.md)（4ロール間のタスク移譲）
 3. **`agent-hub` の一員であることの記録**: 各エージェント自身の設定（Identity / Soul やカスタム指示等）に、**`agent-hub` マルチエージェント基盤の一員であること（自身の担当ロール）** を記録する。
 4. **環境変数・クレデンシャルの設定**: クレデンシャルは各エージェント環境独自の仕組みで管理し、本リポジトリ内には配置しません。API や CLI 呼び出しに必要な環境変数（`AGENT_HUB_DIR` / `AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` / `OPENCLAW_LOCAL_CLI` 等）を各環境へ設定します（詳細は [docs/api-patterns.md](./docs/api-patterns.md) 参照）。
 

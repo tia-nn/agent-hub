@@ -20,25 +20,26 @@
 > [!WARNING]
 > **書き込み・送信前の必須確認**
 > 本リポジトリは設計・ルール・コード管理用のパブリックリポジトリとして維持するため、個人情報・クレデンシャル・VPN 設定詳細・機器型番・LAN 内 IP・`private_cloud` データを Git 追跡対象へ書き込んではならない。
-> また、クレデンシャルや接続秘匿情報は AWS DynamoDB・Featherless AI・Muse メールへ送信せず、エージェント間のプロンプトや引数でも受け渡してはならない。
+> また、クレデンシャルや接続秘匿情報は AWS DynamoDB・Featherless AI・Muse メール・Google スプレッドシート／ドライブ（Gemini Tasks キュー）へ送信せず、エージェント間のプロンプトや引数でも受け渡してはならない。
 
-## 3. エージェント区分（常駐 / オンデマンド）と 3ロール早見表
+## 3. エージェント区分（常駐 / オンデマンド / 非同期定期）と 4ロール早見表
 
-エージェントは **`secretary`（秘書）**・**`coding`（コーディング・技術タスク）**・**`uncensored`（無検閲）** の3つのロールに分かれ、実行環境の持ち方によって **常駐エージェント（独自 VM あり）** と **オンデマンドエージェント（独自 VM なし）** に区分します。
+エージェントは **`secretary`（秘書）**・**`coding`（コーディング・技術タスク）**・**`uncensored`（無検閲）**・**`task`（タスク実行者）** の4つのロールに分かれ、実行環境の持ち方によって **常駐エージェント（独自 VM あり）**・**オンデマンドエージェント（独自 VM なし）**・**非同期（定期）エージェント** に区分します。
 
 | エージェント             | 区分         | 担当ロール                      | 主担当・ポジション                                                                             | 実行環境・バックエンド                                                                                                                  |
 | :----------------- | :--------- | :------------------------- | :------------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------- |
 | **Meta Muse**      | **常駐**     | `secretary`                | 個人秘書①・スマホ窓口・日常管理・外部サービス操作（外部からは Muse メール経由）                                           | スマホアプリ ＋ **クラウド側常駐 VM**（自 VM 内で Antigravity を同期実行可）                                                                          |
 | **OpenClaw（ローカル）** | **常駐**     | `secretary` / `uncensored` | 個人秘書②・無検閲の統合窓口・完全ローカル推論（同一 Identity/Soul で 2 モード切替）                                   | Windows デスクトップ **ローカル常駐 VM**（OpenClaw CLI）<br>・通常：**LM Studio**（外部クラウド送信なし・直叩きなし）<br>・パワーアップ：**Featherless AI**（クレデンシャル送信禁止） |
 | **Antigravity**    | **オンデマンド** | `coding`                   | コーディング・AWS 基盤（CDK TypeScript / Lambda Python）開発・独立 PWA 開発・API 経由の Artifacts/Memory 管理 | **独自 VM を持たず、常駐エージェント（Meta Muse / OpenClaw）の VM 内またはユーザー環境（IDE）上で動作**（実行先環境上でセッション継続可）                                       |
+| **Gemini Tasks**   | **非同期（定期）** | `task`                     | タスク実行者・1日4回巡回の非同期バッチ・Google Workspace（Drive / Docs / Sheets）作業・Deep Research 的な調査・資料整理 | Gemini アプリ（Task モード・個人 Google アカウント専用）＋ Google ドライブ／スプレッドシート（外部からの直接 API/CLI 起動不可） |
 
 ## 4. タスク移譲とエージェント連携マップ（同期ファースト）
 
-タスクの移譲は **「その場で同期的に処理してもらう（同期ファースト）」** ことを基本とし、同期呼び出しできない境界（外部からの Meta Muse 宛て）のみ非同期手段（Muse メール）を使用します。
+タスクの移譲は **「その場で同期的に処理してもらう（同期ファースト）」** ことを基本とし、同期呼び出しできない境界（外部からの Meta Muse 宛て、および Gemini Tasks 宛て）のみ非同期手段（Muse メール／Google スプレッドシート＋ドライブキュー）を使用します。
 
 ### 4.1 移譲優先順位（ルーティング基準）
 1. **機密・プライバシー境界の確認（最優先）**
-   - クレデンシャル・接続秘匿情報は各常駐環境のネイティブ管理に委譲し、エージェント間で受け渡さない（オンデマンド実行時に実行先 VM 内のクレデンシャルを参照すること自体は可。ただし GitHub・AWS・Featherless AI・Muse メールへの転記・送信は禁止）。
+   - クレデンシャル・接続秘匿情報は各常駐環境のネイティブ管理に委譲し、エージェント間で受け渡さない（オンデマンド実行時に実行先 VM 内のクレデンシャルを参照すること自体は可。ただし GitHub・AWS・Featherless AI・Muse メール・Google スプレッドシート／ドライブへの転記・送信は禁止）。
    - 個人専用の共通メモリ・非公開プロジェクト・極秘相談（`private_cloud`）は **AWS クラウド正本**で管理する（GitHub 公開禁止・クレデンシャル以外は Featherless AI 送信可）。外部クラウド推論へ一切出したくない完全ローカル推論が必要な場合は **OpenClaw（ローカル / LM Studio）** で処理する。
 2. **コード実行・開発・ファイル/CLI 操作の要否（`coding`）**
    - 常駐エージェント（Meta Muse / OpenClaw）の VM 内で **Antigravity（CLI）** をオンデマンドで同期実行し、必要に応じて成果物を Git / AWS へ反映する（実行先 VM 上でセッション継続も可）。
@@ -47,6 +48,8 @@
    - ローカルモデルの性能を超える長文・複雑な推論・高品質な創作は、同一 Identity / Soul の **パワーアップモード（Featherless AI バックエンド）** で処理（クレデンシャル送信禁止・クレデンシャルを扱ったセッションからの途中切替禁止。クレデンシャルを含まない通常会話なら途中切替可）
 4. **日常の窓口・外部サービス操作（`secretary`）**
    - スケジュール・メール・SNS 等と連携した自律タスクや最初の相談窓口 → **Meta Muse**（他エージェントからの依頼は **Muse メール経由**）
+5. **非同期バッチ調査・Google Workspace 作業（`task`）**
+   - 数時間以内の非同期バッチで足りる重い調査・Deep Research 的な資料整理・Google Workspace（Drive / Docs / Sheets）作業 → **Gemini Tasks**（**Google スプレッドシート＋ドライブキュー経由**・1日4回巡回・クレデンシャルおよび **`uncensored` の内容は渡さない**）
 
 ### 4.2 エージェント連携概要（発信元 × 宛先の詳細は [docs/architecture.md](./docs/architecture.md#31-発信元--宛先-連携マトリクス) 参照）
 
@@ -55,6 +58,7 @@
 | **OpenClaw（ローカル）**（常駐 / `secretary`②・`uncensored`） | 同期 CLI 呼出（通常：LM Studio・直叩きなし / パワーアップ：Featherless AI） | Windows オフライン / 到達経路未確立時 / スマホ起点時（※コマンド・切替仕様・到達経路は未確認） | OpenClaw CLI 経由でその場実行（クレデンシャル受け渡し・パワーアップ送信禁止）           |
 | **Antigravity**（オンデマンド / `coding`）                 | 同期 CLI 呼出（常駐 VM 内実行・非対話実行とセッション継続は Meta Muse VM で実機確認済み、OpenClaw VM でも同様に動作する前提） | 利用枠・レート制限時は委譲せず常駐エージェント自身が処理することも可                                                   | **Meta Muse / OpenClaw の自 VM 内で直接同期実行**（VM 内クレデンシャル参照可） |
 | **Meta Muse**（常駐 / `secretary`①）                   | **非同期のみ**                                             | **外部からの API 起動手段なし**                                   | **Muse メール経由**（認証情報・クレデンシャル記載禁止）                        |
+| **Gemini Tasks**（非同期・定期 / `task`） | **非同期のみ**                                             | **外部からの API/CLI 起動不可・個人アカウント専用・1日4回（6時間おき）巡回** | **Google スプレッドシート（キュー）＋ ドライブ（`inbox/`・`outbox/`）経由**（クレデンシャル・`uncensored` 内容の記載/受け渡し禁止・ドライブ非公開固定） |
 
 ## 5. Artifacts / Memory 共通規約（2軸構成）
 
@@ -64,9 +68,9 @@
   - Artifact にも `role_scopes`（**必須**・うっかり `shared` 公開を防止）を適用し、Memory と同じ Authorizer でロール可視性を制御する。`agent-hub`（Public）には基盤と標準 PWA（`/apps/hub/` 等）のみを置き、`public` でも本リポジトリに公開しない個人ツールや非公開 PWA は個人用 Private リポジトリまたは Git なし（S3 正本）で管理し、AWS ログイン不要の **PWA バンドル API（`/agent/apps/{slug}/bundle`、`deployable_apps` 制御・JSON/ZIP 両対応、`infra/scripts/deploy_pwa_api.py`）** で個別デプロイする（CDK `BucketDeployment` は `prune: false`、予約 slug `hub` は API 変更禁止）。
   - 個別 PWA 汎用データ API としてブラウザ向け `/web/apps/{slug}/records` に加え、エージェント向け `/agent/apps/{slug}/records`（`allowed_apps` 制御）を提供する。
 - **Memory（ロール別可視性・ネイティブ委譲・履歴保護）**:
-  - `role_scopes`（`shared` / `secretary` / `coding` / `uncensored`）で可視性を分離し、許可外ロールのメモリは API 層で遮断する。
+  - `role_scopes`（`shared` / `secretary` / `coding` / `uncensored`。※`task` ロールは現行エージェントが AWS 非接続のため Artifact / Memory とも対象外）で可視性を分離し、許可外ロールのメモリは API 層で遮断する。
   - **プロジェクト固有のコーディング記憶は Antigravity ネイティブの仕組みへ委譲** し、`agent-hub` の `coding` メモリにはプロジェクト横断の最小限の方針のみを置く。
   - REST API は `POST`（新規作成）と `PUT`（`expected_version` 指定更新）に分離し、更新時は `TransactWriteItems` で旧版を `VER#<6桁ゼロ埋め>`（**TTL 約 3 ヶ月〔90日〕** で自動整理）へ退避して管理画面 PWA から非破壊ロールバック可能とする。
 - **必須メタデータ（YAML frontmatter / DynamoDB 属性共通）**:
   - `id`, `type` (`artifact` / `memory`), `title`, `author_agent`, `status`, `sensitivity` (`public` / `private_cloud`), `role_scopes`（必須）, `tier` (`memory` 任意), `version` (`memory` 推奨), `artifact_kind` (`artifact` 推奨), `app_slug` (`pwa` 時), `related_ids`, `tags`, `created_at`, `updated_at`
-- **転記禁止**: クレデンシャル・接続秘匿情報を GitHub・AWS・Featherless AI・Muse メールへ転記・送信しない（エージェント間でも受け渡さない）。また `private_cloud` の内容を GitHub パブリックリポジトリへ転記しない。
+- **転記禁止**: クレデンシャル・接続秘匿情報を GitHub・AWS・Featherless AI・Muse メール・Google スプレッドシート／ドライブへ転記・送信しない（エージェント間でも受け渡さない）。また `private_cloud` の内容を GitHub パブリックリポジトリへ転記しない。

@@ -28,6 +28,8 @@ Memory は `role_scopes` によってロール間の可視性を厳格に分離�
 | **無検閲ロール限定** | `["uncensored"]` | `private_cloud`（AWS DynamoDB、極秘相談含む正本。認証情報は保存禁止） | 創作の世界観・キャラ設定、表現制約緩和が要る思考実験や個人・極秘相談の文脈 |
 | **コーディング横断** | `["coding"]` | `private_cloud`（AWS DynamoDB、最小限） | 複数プロジェクト横断の技術方針・共通環境メモのみ |
 
+※`task` ロール（Gemini Tasks）は現時点で AWS API へ直接アクセスできないため、Memory の `role_scopes` は非対応（対象外）としています。Gemini Tasks の成果物を AWS へ残す場合は、回収側のエージェントが自身の許可ロールまたは `shared` で保存します。
+
 ### 個別プロジェクト記憶の委譲方針（`coding` ロール）
 - **個別プロジェクト固有のコーディング記憶は Antigravity ネイティブの仕組みへ委譲** し、`agent-hub` の `coding` メモリには重複登録しません。
 - `agent-hub` 側の `coding` メモリには、複数プロジェクトを横断する最小限の技術方針・共通環境メモのみを保持します。
@@ -98,7 +100,7 @@ sequenceDiagram
 | `author_agent` | 必須 | `antigravity` / `meta-muse` / `openclaw-local` / `user`（最大 128 文字） |
 | `status` | 任意（既定 `active`） | `draft` → `active` → `archived` |
 | `sensitivity` | 任意（既定 `private_cloud`） | `public` / `private_cloud`（これ以外の値は `400` 拒否） |
-| `role_scopes` | **必須** | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]` の 1 件以上 |
+| `role_scopes` | **必須** | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]` の 1 件以上（`task` は AWS 非接続のため対象外） |
 | `tier` | 任意（既定 `on_demand`） | `core`（常時読込） / `on_demand`（必要時のみ読込） |
 | `version` | 自動管理 | 楽観ロック用整数（新規は `1`、更新・ロールバックごとに `+1`） |
 | `tags` | 任意 | タグ文字列配列（重複自動除去） |

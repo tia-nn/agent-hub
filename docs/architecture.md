@@ -1,6 +1,6 @@
 # マルチエージェント連携基盤 設計書（Architecture）
 
-本ドキュメントは、**Antigravity**・**Meta Muse**・**OpenClaw（ローカル）** の3エージェント（OpenClaw ローカルは通常：**LM Studio** / パワーアップ：**Featherless AI** の2バックエンド構成）を **3つのロール（`secretary` / `coding` / `uncensored`）** と **2つの軸（Artifacts / Memory）** に沿って、**同期ファースト**で安全かつ効率的に連携させるための正本設計書です。
+本ドキュメントは、**Antigravity**・**Meta Muse**・**OpenClaw（ローカル）**・**Gemini Tasks** の4エージェント（OpenClaw ローカルは通常：**LM Studio** / パワーアップ：**Featherless AI** の2バックエンド構成）を **4つのロール（`secretary` / `coding` / `uncensored` / `task`）** と **2つの軸（Artifacts / Memory）** に沿って、**同期ファースト**で安全かつ効率的に連携させるための正本設計書です。
 
 > [!TIP]
 > **トピック別の詳細ガイド**
@@ -15,15 +15,16 @@
 
 本基盤は **「共通 MCP サーバーを新設せず、AWS 上の軽量 REST API と各環境にある既存 CLI・API・コネクター／MCP を組み合わせる」** 方針で設計されています。
 
-- **3つのエージェントロール**:
+- **4つのエージェントロール**:
   - `secretary`（秘書）: Meta Muse（スマホ窓口・日常管理）、OpenClaw ローカル（個人秘書②）
   - `coding`（コーディング・技術タスク）: Antigravity
   - `uncensored`（無検閲）: OpenClaw ローカル（通常モード：**LM Studio** 等ローカル LLM バックエンド / パワーアップモード：**Featherless AI** クラウド大規模バックエンド）
+  - `task`（タスク実行者）: Gemini Tasks（1日4回巡回の非同期バッチ・Google Workspace〔Drive / Docs / Sheets〕作業・Deep Research 的な調査・資料整理）
   - ※秘書・無検閲ロールのシステムプロンプト／ペルソナは **各エージェント側（Meta Muse / OpenClaw ローカル）の Identity / Soul** に委譲し、`agent-hub` 側では定義しません。通常モードのローカル LLM への **LM Studio API 直叩きはまずは行わず、すべて OpenClaw CLI 経由** で呼び出します。
   - ※**Featherless AI は独立エージェントではなく OpenClaw（ローカル）のパワーアップ用バックエンド（同一 Identity / Soul）** として位置づけ、Antigravity（`coding`）からは直接呼び出しません（`uncensored` ロールの窓口を OpenClaw に一本化）。
 - **2つの軸（同期ファースト前提のシンプル構成）**:
   - **Artifacts**: **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離構成。`agent-hub` 管理画面自体も 1 つの Artifact PWA `/apps/hub/`〔Artifacts / Memory の **2タブ構成**〕として提供）＋ 必要に応じて Markdown 成果物
-  - **Memory**: ロール可視性（`shared` / `secretary` / `coding` / `uncensored`）で分離された共通メモリ（※個別プロジェクトの記憶は Antigravity ネイティブ機能へ委譲）
+  - **Memory**: ロール可視性（`shared` / `secretary` / `coding` / `uncensored`。※現行の `task` エージェントは AWS 非接続のため、Artifact / Memory とも `task` 非対応）で分離された共通メモリ（※個別プロジェクトの記憶は Antigravity ネイティブ機能へ委譲）
 
 実データの扱いと公開範囲を分離するため、以下の **2層構造** を採用しています（各ツールのクレデンシャル管理は各エージェント独自の仕組みへ委譲し、`agent-hub` 内では管理しません）。
 
@@ -65,6 +66,11 @@ flowchart TB
         Featherless["Featherless AI（OpenClaw パワーアップ用バックエンド API）"]
     end
 
+    subgraph GoogleTask["非同期定期実行環境（Gemini Tasks / 個人 Google アカウント）"]
+        GQueue["Google スプレッドシート（キュー）＋ ドライブ（inbox / outbox・非公開固定）"]
+        GeminiTasks["Gemini Tasks（非同期定期 / task・1日4回巡回）"]
+    end
+
     User -->|"各独立 PWA 取得・閲覧"| CF
     User -->|"PKCE ログイン"| Cognito
     User -->|"JWT 付き API 呼出"| APIGW
@@ -91,41 +97,47 @@ flowchart TB
 
     Muse <-->|"AWS HTTP API（Bearer トークン・実機確認済み）"| APIGW
     MuseAGY -->|"HTTPS + Bearer（coding / shared / allowed_apps）"| APIGW
+
+    AGY -->|"非同期キュー投入・回収（クレデンシャル・uncensored内容禁止）"| GQueue
+    OCLocal -->|"非同期キュー投入・回収（クレデンシャル・uncensored内容禁止）"| GQueue
+    Muse -->|"非同期キュー投入・回収（クレデンシャル・uncensored内容禁止）"| GQueue
+    GQueue <-->|"1日4回定期巡回"| GeminiTasks
 ```
 
 ---
 
-## 2. 各エージェントの役割と責務境界（常駐 / オンデマンド区分）
+## 2. 各エージェントの役割と責務境界（常駐 / オンデマンド / 非同期定期区分）
 
-本基盤では、エージェントを **常駐エージェント**（独自の常駐 VM・対話窓口を持つ）と **オンデマンドエージェント**（独自 VM を持たず、常駐エージェント VM やユーザー環境上で動作し、セッション継続も可能）に区分します。
+本基盤では、エージェントを **常駐エージェント**（独自の常駐 VM・対話窓口を持つ）、**オンデマンドエージェント**（独自 VM を持たず、常駐エージェント VM やユーザー環境上で動作し、セッション継続も可能）、および **非同期（定期）エージェント**（外部 API/CLI 起動不可で定期巡回によりバッチ実行する）に区分します。
 
 | エージェント | 区分 | 担当ロール | 位置づけ | 強み・担当領域 | やらないこと（移譲すべき作業） | 実行環境・接続手段 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Meta Muse** | **常駐** | `secretary` | 個人秘書①（日常・外部窓口） | スマホからの自律タスク実行、外部アプリ連携（スケジュール・メール・SNS 等）、情報収集、**クラウド側常駐 VM でのオンデマンド Antigravity 実行**（※Identity/Soul は Meta Muse 側で管理） | 認証情報・クレデンシャルの外部送信、GitHub への個人情報書き込み、無検閲の大規模推論（コード編集・独立 PWA 実装・PR 作成の直接実行は可能で実績あり。大きな開発は `coding` へ委譲を優先するが、利用枠等の都合で委譲しない判断も可） | スマホアプリ ＋ **クラウド側常駐 VM**（外部からは **Muse メール経由**、AWS API へは Bearer トークンで直接接続・実機確認済み） |
 | **OpenClaw（ローカル）** | **常駐** | `secretary` / `uncensored` | 個人秘書②（ローカル・無検閲の統合窓口） | 外部クラウド送信ゼロの完全ローカル推論、無検閲対応、個人秘書の機密相談、**通常モード（LM Studio）** と **パワーアップモード（Featherless AI・同一 Identity/Soul・`private_cloud` の極秘相談含む送信可）** の使い分け、**自 VM 内でのオンデマンド Antigravity 実行**（※Identity/Soul は OpenClaw 管理） | 大規模コード実装の自前処理（自 VM 内の `coding` ロールへ委譲を優先するが、利用枠・レート制限等の都合で委譲しない判断も可）、クレデンシャル・接続秘匿情報の外部／Featherless バックエンド送信 | Windows デスクトップ **ローカル常駐 VM**（**OpenClaw CLI** 経由、LM Studio 直叩きなし ※具体コマンド・切替仕様・到達経路は未確認） |
 | **Antigravity** | **オンデマンド** | `coding` | コーディング担当（独自 VM なし） | コーディング、AWS 基盤（CDK TypeScript / Lambda Python）開発・デプロイ、独立 PWA 作成、テスト、CLI 実行、API 経由の Artifacts/Memory 管理 | 外部サービス（Gmail 等）の日常代行、無検閲・表現制約緩和が必要な推論・創作（Featherless AI への直接呼出も含め OpenClaw ローカルへ委譲）、スマホからの即時窓口 | **独自 VM を持たず、常駐エージェント（Meta Muse / OpenClaw）の VM 内またはユーザー環境（IDE）上で動作**（セッション継続可。個別プロジェクト記憶はローカル IDE 機能へ委譲） |
+| **Gemini Tasks** | **非同期（定期）** | `task` | タスク実行者（非同期バッチ） | 1日4回（6時間おき）の非同期バッチ、Google Workspace（Drive / Docs / Sheets）操作、Deep Research 的な重い調査・長文資料整理 | コード実装・AWS デプロイ（`coding` へ）、`uncensored` の内容の受け渡し・処理（`uncensored` へ）、即時スマホ対応・日常秘書業務（`secretary` へ）、クレデンシャルの取り扱い | Gemini アプリ（Task モード・個人 Google アカウント専用）＋ Google スプレッドシート（キュー）／ドライブ（`inbox/`・`outbox/`・非公開固定、外部 API/CLI 直接起動不可 ※実機検証前） |
 
 ---
 
 ## 3. エージェント連携マップ・ルーティング
 
-タスクの移譲は **「その場で同期的に処理してもらう（同期ファースト）」** ことを基本とし、構造上同期呼び出しできない境界（外部からの Meta Muse 宛て）のみ非同期手段（Muse メール）を用います。
+タスクの移譲は **「その場で同期的に処理してもらう（同期ファースト）」** ことを基本とし、構造上同期呼び出しできない境界（外部からの Meta Muse 宛て、および Gemini Tasks 宛て）のみ非同期手段（Muse メール／Google スプレッドシート＋ドライブキュー）を用います。
 
 ### 3.1 発信元 × 宛先 連携マトリクス
 
 発信元によって同期呼び出しできる経路が異なるため、以下の到達性を前提にルーティングします。
 
-| 発信元 ＼ 宛先 | OpenClaw（ローカル・常駐）<br>（通常：LM Studio / パワーアップ：Featherless AI） | Antigravity（オンデマンド）<br>（`coding` CLI） | Meta Muse（常駐）<br>（`secretary`①） | AWS 個人専用クラウド API |
-| :--- | :--- | :--- | :--- | :--- |
-| **Antigravity（IDE / CLI）**<br>（`coding`） | **同期 CLI**（自宅 VPN 経由 SSH 等 ※到達経路未確認。Featherless へは直接呼ばず OpenClaw へ委譲） | —（自己実行） | **非同期**<br>（Muse メール経由・認証情報禁止） | **同期 HTTP**（`coding` / `shared` + `allowed_apps`） |
-| **OpenClaw（ローカル・常駐）**<br>（Windows / `secretary`②・`uncensored`） | —（自己実行・大規模推論時はパワーアップモードで Featherless AI API 使用、クレデンシャル送信禁止） | **自 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可 ※CLI 仕様未確認） | **非同期**<br>（Muse メール経由・認証情報禁止） | **同期 HTTP**（`secretary` / `uncensored` / `shared` + `allowed_apps`） |
-| **Meta Muse（常駐）**<br>（スマホ ＋ クラウド常駐 VM / `secretary`①） | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由） | **クラウド常駐 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可、非対話実行は実機確認済み） | —（自己実行） | **同期 HTTP**（`secretary` / `shared` + `allowed_apps`、Bearer トークン・実機確認済み） |
+| 発信元 ＼ 宛先 | OpenClaw（ローカル・常駐）<br>（通常：LM Studio / パワーアップ：Featherless AI） | Antigravity（オンデマンド）<br>（`coding` CLI） | Meta Muse（常駐）<br>（`secretary`①） | Gemini Tasks（非同期・定期）<br>（`task`） | AWS 個人専用クラウド API |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Antigravity（IDE / CLI）**<br>（`coding`） | **同期 CLI**（自宅 VPN 経由 SSH 等 ※到達経路未確認。Featherless へは直接呼ばず OpenClaw へ委譲） | —（自己実行） | **非同期**<br>（Muse メール経由・認証情報禁止） | **非同期（キュー）**<br>（Google スプシ＋ドライブ経由・クレデンシャル/`uncensored` 内容禁止） | **同期 HTTP**（`coding` / `shared` + `allowed_apps`） |
+| **OpenClaw（ローカル・常駐）**<br>（Windows / `secretary`②・`uncensored`） | —（自己実行・大規模推論時はパワーアップモードで Featherless AI API 使用、クレデンシャル送信禁止） | **自 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可 ※CLI 仕様未確認） | **非同期**<br>（Muse メール経由・認証情報禁止） | **非同期（キュー）**<br>（Google スプシ＋ドライブ経由・クレデンシャル/`uncensored` 内容禁止） | **同期 HTTP**（`secretary` / `uncensored` / `shared` + `allowed_apps`） |
+| **Meta Muse（常駐）**<br>（スマホ ＋ クラウド常駐 VM / `secretary`①） | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由） | **クラウド常駐 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可、実機確認済み） | —（自己実行） | **非同期（キュー）**<br>（Google スプシ＋ドライブ経由・クレデンシャル/`uncensored` 内容禁止） | **同期 HTTP**（`secretary` / `shared` + `allowed_apps`、Bearer トークン・実機確認済み） |
 
 ### 3.2 オンデマンド実行モデル（常駐 VM・ユーザー環境での Antigravity 実行）
 
 - **独自 VM を持たない実行形態**: Antigravity は独自の常駐 VM を持たず、依頼元の常駐エージェント（**Meta Muse のクラウド常駐 VM** または **OpenClaw のローカル常駐 VM**）や **ユーザー環境（IDE）** を借りて動作します。実行先環境上で **セッションを継続することも可能** です。
 - **クレデンシャルと成果物の扱い**:
-  - 常駐 VM 内でオンデマンド実行する際に、その VM が保持するクレデンシャルや環境変数が見えること自体は許容します（ただし GitHub・AWS DynamoDB・Featherless AI・Muse メールへの転記・送信は禁止）。
+  - 常駐 VM 内でオンデマンド実行する際に、その VM が保持するクレデンシャルや環境変数が見えること自体は許容します（ただし GitHub・AWS DynamoDB・Featherless AI・Muse メール・Google スプレッドシート／ドライブへの転記・送信は禁止）。
   - 実行後に共有・永続化したいデータや成果物は、AWS 個人専用クラウド（DynamoDB / S3）または Git リポジトリへ保存します。
 - **Antigravity IDE（ユーザー環境）からの連携**: ローカル端末のユーザー環境で人間が Antigravity IDE を開いて作業している場合は、IDE を外部から呼び出す対象（宛先）にはせず、**発信元**として OpenClaw（同期 CLI）や Meta Muse（Muse メール）へタスクを依頼します。
 
@@ -135,6 +147,7 @@ flowchart TB
 2. **コーディング・システム実行（`coding`）**: 常駐エージェント（Meta Muse / OpenClaw）の **自 VM 内で Antigravity（CLI）をオンデマンドで同期実行**（セッション継続可）
 3. **無検閲・表現制約緩和（`uncensored`）**: まず **OpenClaw（ローカル）** へ集約。ローカル LLM 性能を超える大規模・長文推論は **OpenClaw（ローカル）のパワーアップモード（Featherless AI バックエンド・クレデンシャル送信禁止）** で処理
 4. **日常秘書・外部サービス操作（`secretary`）**: **Meta Muse**（他エージェントからの依頼は **Muse メール経由**）
+5. **非同期バッチ調査・Google Workspace 作業（`task`）**: **Gemini Tasks**（数時間以内の非同期バッチで足りる重い調査・Google Workspace 作業。**Google スプレッドシート＋ドライブキュー経由**・1日4回巡回・クレデンシャルおよび **`uncensored` の内容は渡さない**）
 
 ```mermaid
 flowchart TD
@@ -148,7 +161,9 @@ flowchart TD
     Q4 -->|"はい"| Feather["OpenClaw（ローカル）パワーアップモード（Featherless AI バックエンド・クレデンシャル禁止）"]
     Q3 -->|"いいえ"| Q5{"外部アプリ操作・日常秘書タスクか？"}
     Q5 -->|"はい"| Muse["Meta Muse へ依頼（外部からは Muse メール経由・認証情報禁止）"]
-    Q5 -->|"いいえ（調査・文章整理・記憶更新）"| Any["現在開いているロールで処理し AWS DynamoDB へ保存"]
+    Q5 -->|"いいえ"| Q6{"数時間以内の非同期バッチ調査・Workspace作業か？"}
+    Q6 -->|"はい"| GeminiTasks["Gemini Tasks へ依頼（スプシ＋ドライブキュー・1日4回巡回）"]
+    Q6 -->|"いいえ（即時調査・文章整理・記憶更新）"| Any["現在開いているロールで処理し AWS DynamoDB へ保存"]
 ```
 
 ---
@@ -207,7 +222,7 @@ DynamoDB は **1 アイテム最大 400KB**（日本語 Markdown でおおよそ
   - `id`（例：`art-20261209-001`, `mem-profile-001`）
   - `type`（`artifact` / `memory`）
   - `title`, `body_md`, `status`, `sensitivity`（`public` / `private_cloud`）
-  - `role_scopes`（**Memory・Artifact とも必須**〔うっかり全ロール共有を防止〕: `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]`）
+  - `role_scopes`（**Memory・Artifact とも必須**〔うっかり全ロール共有を防止〕: `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]`。※`task` は AWS 非接続のため対象外）
   - `author_agent`, `tags`（List/Set）, `created_at`, `updated_at`（ISO 8601）
   - **Memory 用属性**: `tier`（`core` / `on_demand`）, `version`（楽観ロック用整数）
   - **Artifact 用属性**: `version`（楽観ロック用整数）, `artifact_kind`（`pwa` / `doc`）, `app_slug`（`pwa` 時の `/apps/<app_slug>/` 識別子）, `related_ids`（関連 Artifact/Memory ID 配列）
@@ -283,6 +298,8 @@ https://<cloudfront-domain>/
 ### 5.2 非同期受け渡し（同期できない境界のみ）
 - **Meta Muse 宛て（Muse メール経由）**:
   - 外部から Meta Muse を直接起動する API がないため、他エージェントや人間からの非同期依頼は **Muse メール経由** で送る（※外部メール経路を通るため、認証情報・クレデンシャルは送信禁止）。
+- **Gemini Tasks 宛て（Google スプレッドシート＋ドライブキュー経由）**:
+  - コンシューマー版 Gemini Tasks には外部から直接起動する API/CLI がないため、個人 Google ドライブ（非公開固定）上の **キュー用スプレッドシート** と **入出力フォルダ（`inbox/`・`outbox/`）** を介し、1日4回（6時間おき）の定期巡回で非同期処理する（クレデンシャルおよび **`uncensored` の内容は記載・受け渡し禁止**。手順詳細は [docs/agent-delegation.md §6.7](./agent-delegation.md#67-gemini-tasks-へ依頼する各エージェント人間--gemini-tasks) 参照 ※実機検証前）。
 
 ### 5.3 OpenClaw（ローカル）の外部ツール連携時の隔離ポイント
 - ローカルの参照許可パスは必要最小限の範囲に限定する。
@@ -308,6 +325,8 @@ https://<cloudfront-domain>/
 | **無検閲ロール限定** | `["uncensored"]` | `private_cloud`（AWS DynamoDB、極秘相談含む正本。認証情報は保存禁止） | 創作の世界観・キャラ設定、表現制約緩和が要る思考実験や個人・極秘相談の文脈 |
 | **コーディング横断** | `["coding"]` | `private_cloud`（AWS DynamoDB、最小限） | 複数プロジェクト横断の技術方針・共通環境メモのみ<br>**※個別プロジェクトの記憶は Antigravity ネイティブの仕組みへ委譲し、ここには重複登録しない** |
 
+※`task` ロール（Gemini Tasks）は現時点で AWS API へ直接アクセスできないため、Memory・Artifact とも `role_scopes` の対象外とします。Gemini Tasks の成果物を AWS へ残す場合は、回収側のエージェントが自身の許可ロールまたは `shared` で保存します。
+
 #### Memory の「承認なし自動保存 ＋ 事後ロールバック型」ガードレール
 普段の運用摩擦を減らすためエージェントによる承認なし更新を許可する一方、API 層で以下を強制します。
 1. **トークン単位のロール権限分離**: Authorizer で `allowed_roles`（および `allowed_apps`）を検証し、他ロール領域の読込・書込や未許可の `shared` 改変を防ぐ。
@@ -329,7 +348,7 @@ https://<cloudfront-domain>/
 | `author_agent` | 必須 | `antigravity` / `meta-muse` / `openclaw-local` / `user` |
 | `status` | 必須 | `draft` / `active` / `archived` |
 | `sensitivity` | 必須 | `public` / `private_cloud` |
-| `role_scopes` | 必須 | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]`（Memory・Artifact とも明示指定必須） |
+| `role_scopes` | 必須 | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]`（Memory・Artifact とも明示指定必須。※`task` は AWS 非接続のため対象外） |
 | `tier` | memory 任意 | `core`（常時読込） / `on_demand`（必要時のみ読込） |
 | `version` | memory 推奨 | 整数（`1, 2, 3...` 楽観ロック・履歴管理用） |
 | `artifact_kind` | artifact 推奨 | `pwa`（軽量独立 PWA） / `doc`（Markdown 成果物） |
