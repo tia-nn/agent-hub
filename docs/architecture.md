@@ -277,7 +277,7 @@ https://<cloudfront-domain>/
 2. **Antigravity（オンデマンド同期 CLI / 常駐 VM 内実行）**
    - 独自 VM を持たず、常駐エージェント（Meta Muse / OpenClaw）の自 VM 内で新規 Artifact PWA の生成やスクリプト・コード修正・技術調査を CLI 経由で同期実行する（セッション継続可、具体的な非対話コマンドは実機未確認）。VM 内のクレデンシャル参照は可。
 3. **AWS 個人専用クラウド API（共通 Memory / Artifact / アプリデータ読み書き）**
-   - 各エージェントが API Gateway 経由で `agent-hub-items` を読み書きする。API 仕様例は [.agents/skills/multi-agent-hub/references/api-patterns.md](../.agents/skills/multi-agent-hub/references/api-patterns.md) を参照。
+   - 各エージェントが API Gateway 経由で `agent-hub-items` を読み書きする。API 仕様例は [docs/api-patterns.md](./api-patterns.md) を参照。
 
 ### 5.2 非同期受け渡し（同期できない境界のみ）
 - **Meta Muse 宛て（Muse メール経由）**:

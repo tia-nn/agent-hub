@@ -131,4 +131,4 @@ sequenceDiagram
 - 全体設計書（正本）: [docs/architecture.md](./architecture.md)
 - Artifacts の仕組み: [docs/artifacts.md](./artifacts.md)
 - タスク移譲の仕組みと基準: [docs/agent-delegation.md](./agent-delegation.md)
-- API 呼び出し例: [.agents/skills/multi-agent-hub/references/api-patterns.md](../.agents/skills/multi-agent-hub/references/api-patterns.md)
+- API 呼び出し例: [docs/api-patterns.md](./api-patterns.md)

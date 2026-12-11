@@ -45,15 +45,13 @@ agent-hub/
 │   ├── agent-delegation.md           # エージェント間タスク移譲の仕組みと基準
 │   ├── artifacts.md                  # Artifacts（軽量独立 PWA / doc・汎用データ API）の仕組み
 │   ├── memory.md                     # Memory（ロール可視性・楽観ロック・履歴/ロールバック）の仕組み
+│   ├── api-patterns.md               # API・CLI 呼び出し・同期コマンドリファレンス
 │   └── implementation-plan.md        # AWS 個人専用クラウド 実装プラン
-├── agents/
-│   ├── antigravity.md                # Antigravity（coding）用運用ガイド
-│   ├── meta-muse.md                  # Meta Muse（secretary）用連携ガイド（Identity/Soul 委譲）
-│   └── openclaw-local.md             # OpenClaw ローカル（通常：LM Studio / パワーアップ：Featherless AI）用ガイド
-├── .agents/skills/multi-agent-hub/   # Antigravity 用 SKILL
-│   ├── SKILL.md
-│   └── references/
-│       └── api-patterns.md
+├── .agents/skills/                   # 全エージェント共通スキル
+│   ├── agent-hub-artifacts/          # Artifacts（独立 PWA / doc・バンドル API・汎用データ API）スキル
+│   │   └── SKILL.md
+│   └── agent-hub-delegation/         # タスク移譲（3ロール判定・連携実行）スキル
+│       └── SKILL.md
 ├── templates/
 │   ├── artifact.md                   # Artifact テンプレート（GitHub / DynamoDB 共通スキーマ）
 │   └── memory.md                     # Memory テンプレート（DynamoDB 共通スキーマ）
@@ -69,26 +67,15 @@ agent-hub/
 
 ## 初回セットアップ手順
 
-### 1. 各エージェントの連携ルール確認とクレデンシャル管理
-クレデンシャルは各エージェント環境独自の仕組みで管理し、本リポジトリ内には配置しません。各環境に合わせて以下のガイドを適用してください。
+### 1. 各エージェント環境へのリポジトリ clone と共通スキルの配置
+各エージェント（**Meta Muse** / **OpenClaw ローカル** / **Antigravity**）は、共通スキル経由で本リポジトリの `docs/` を参照して動作します。各エージェントの実行環境で以下を行ってください。
 
-- **Antigravity**: [agents/antigravity.md](./agents/antigravity.md) および SKILL [.agents/skills/multi-agent-hub/SKILL.md](./.agents/skills/multi-agent-hub/SKILL.md)
-- **Meta Muse（スマホアプリ）**: [agents/meta-muse.md](./agents/meta-muse.md)
-- **OpenClaw（ローカル / Windows デスクトップ）**: [agents/openclaw-local.md](./agents/openclaw-local.md)（LM Studio 通常モード / Featherless AI パワーアップモード含む）
+1. **リポジトリの clone**: 各環境へ本リポジトリを `git clone` し、clone 先パスを環境変数 `AGENT_HUB_DIR` に設定する。
+2. **共通スキルの配置**: 以下の 2 つのスキルを、各エージェントのスキル配置先へ配置する（シンボリックリンクまたはコピー）。
+   - [.agents/skills/agent-hub-artifacts/](./.agents/skills/agent-hub-artifacts/SKILL.md)（Artifacts・独立 PWA・汎用データ API）
+   - [.agents/skills/agent-hub-delegation/](./.agents/skills/agent-hub-delegation/SKILL.md)（3ロール間のタスク移譲）
+3. **`agent-hub` の一員であることの記録**: 各エージェント自身の設定（Identity / Soul やカスタム指示等）に、**`agent-hub` マルチエージェント基盤の一員であること（自身の担当ロール）** を記録する。
+4. **環境変数・クレデンシャルの設定**: クレデンシャルは各エージェント環境独自の仕組みで管理し、本リポジトリ内には配置しません。API や CLI 呼び出しに必要な環境変数（`AGENT_HUB_DIR` / `AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` / `OPENCLAW_LOCAL_CLI` 等）を各環境へ設定します（詳細は [docs/api-patterns.md](./docs/api-patterns.md) 参照）。
 
-CLI から AWS API や他ツールを呼び出す際は、実行環境の環境変数（`AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` / `OPENCLAW_LOCAL_CLI` / `AGENT_HUB_REPO` 等）を設定して利用します（詳細は [.agents/skills/multi-agent-hub/references/api-patterns.md](./.agents/skills/multi-agent-hub/references/api-patterns.md) 参照）。
-
-### 2. Antigravity で他ワークスペースからも SKILL を使う場合（任意）
-本リポジトリをワークスペースとして開いている間は `.agents/skills/multi-agent-hub/` が自動認識されます。
-他のワークスペース作業時にもこの SKILL を利用したい場合は、グローバル設定ディレクトリへ配置してください。
-
-```bash
-mkdir -p ~/.gemini/config/skills
-# シンボリックリンクで共有する場合（<path-to-agent-hub> はローカルの実パスに置換）
-ln -s <path-to-agent-hub>/.agents/skills/multi-agent-hub ~/.gemini/config/skills/multi-agent-hub
-# またはコピーする場合
-# cp -r .agents/skills/multi-agent-hub ~/.gemini/config/skills/
-```
-
-### 3. AWS 個人専用クラウドのデプロイ・設定
+### 2. AWS 個人専用クラウドのデプロイ・設定
 `infra/`（AWS CDK TypeScript）・`backend/`（Lambda Python）・`web/`（独立 PWA 群・管理画面 `/apps/hub/`）をデプロイし、Cognito 認証付き PWA およびロール・アプリ権限分離されたエージェント用 HTTP API（`AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN`）を有効化します。設計詳細は [docs/architecture.md](./docs/architecture.md) を参照してください。

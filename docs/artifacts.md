@@ -178,4 +178,5 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 - 全体設計書（正本）: [docs/architecture.md](./architecture.md)
 - Memory の仕組み: [docs/memory.md](./memory.md)
 - タスク移譲の仕組みと基準: [docs/agent-delegation.md](./agent-delegation.md)
-- API 呼び出し例: [.agents/skills/multi-agent-hub/references/api-patterns.md](../.agents/skills/multi-agent-hub/references/api-patterns.md)
+- Artifacts スキル: [.agents/skills/agent-hub-artifacts/SKILL.md](../.agents/skills/agent-hub-artifacts/SKILL.md)
+- API 呼び出し例: [docs/api-patterns.md](./api-patterns.md)

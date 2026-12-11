@@ -114,5 +114,5 @@ OpenClaw（ローカル）で通常モード（LM Studio）からパワーアッ
 
 ## 関連ドキュメント
 - 全体設計書（正本）: [docs/architecture.md](./architecture.md)
-- 各エージェント別ガイド: [agents/antigravity.md](../agents/antigravity.md) / [agents/meta-muse.md](../agents/meta-muse.md) / [agents/openclaw-local.md](../agents/openclaw-local.md)
-- API・CLI 呼び出しリファレンス: [.agents/skills/multi-agent-hub/references/api-patterns.md](../.agents/skills/multi-agent-hub/references/api-patterns.md)
+- タスク移譲スキル: [.agents/skills/agent-hub-delegation/SKILL.md](../.agents/skills/agent-hub-delegation/SKILL.md)
+- API・CLI 呼び出しリファレンス: [docs/api-patterns.md](./api-patterns.md)

@@ -1,6 +1,6 @@
 # API・CLI 呼び出し・同期コマンドリファレンス
 
-本ドキュメントは `multi-agent-hub` スキルから参照する、`curl` + `jq` / OpenClaw CLI / `git` / `gh` を使った実行パターン集です。
+本ドキュメントは共通スキル（`agent-hub-artifacts` / `agent-hub-delegation`）から参照する、`curl` + `jq` / OpenClaw CLI / `git` / `gh` を使った実行パターン集です。
 シェル変数の直接文字列連結による JSON エスケープ破損を防ぐため、ペイロード組み立てには **`jq -n`** を使用します。
 
 ---
@@ -14,6 +14,7 @@
 | `AGENT_HUB_API_BASE_URL` | AWS 個人専用クラウド API Gateway のベース URL | `https://<api-id>.execute-api.ap-northeast-1.amazonaws.com` |
 | `AGENT_HUB_API_TOKEN` | エージェント用 Bearer トークン（`generate_agent_token.py` で発行） | `<YOUR_AGENT_BEARER_TOKEN>` |
 | `OPENCLAW_LOCAL_CLI` | OpenClaw（ローカル）同期 CLI コマンドまたは SSH ラッパー（実機確認後） | `<openclaw-cli-command-or-ssh-wrapper>` |
+| `AGENT_HUB_DIR` | 各環境に clone した `agent-hub` リポジトリのローカルパス（スキルからの `docs/` 参照用） | `/path/to/agent-hub` |
 | `AGENT_HUB_REPO` | `gh` CLI 連携用の GitHub リポジトリ識別子（任意） | `<github-owner>/<repo-name>` |
 
 ---

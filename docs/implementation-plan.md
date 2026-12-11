@@ -115,7 +115,7 @@ Lambda は **Python 標準ライブラリ ＋ 組み込み `boto3` のみ**（�
 ### 完了条件（検証ゲート）
 - [ ] PC / Android Chrome で PKCE + TOTP ログイン、独立 PWA インストール、CSP エラー 0 件を確認すること。
 - [ ] 管理画面 `/apps/hub/` で Memory 更新 → 履歴確認 → 非破壊ロールバックが動作すること。
-- [ ] `curl` + `jq` で [API・CLI 呼び出しリファレンス](../.agents/skills/multi-agent-hub/references/api-patterns.md) の呼び出しが通り、ロール越境（`403`）・楽観ロック競合（`409`）・不正 `sensitivity`（`400`）が正しく拒否されること。
+- [ ] `curl` + `jq` で [API・CLI 呼び出しリファレンス](./api-patterns.md) の呼び出しが通り、ロール越境（`403`）・楽観ロック競合（`409`）・不正 `sensitivity`（`400`）が正しく拒否されること。
 
 ---
 
