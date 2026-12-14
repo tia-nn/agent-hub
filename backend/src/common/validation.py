@@ -204,30 +204,47 @@ def validate_file_path(value: Any) -> str:
     return path
 
 
-def validate_doc_files(value: Any) -> list[tuple[str, str]]:
-    """追加・上書きするファイル配列 [{path, body_md}] を検証し (path, body_md) の一覧で返す。"""
+def validate_put_files(value: Any) -> list[tuple[str, str]]:
+    """追加・上書きするファイル配列 put_files [{path, body_md}] を検証し (path, body_md) の一覧で返す。"""
     if value is None:
         return []
     if not isinstance(value, list):
-        raise ValidationError("files は配列で指定してください")
+        raise ValidationError("put_files は配列で指定してください")
     result: list[tuple[str, str]] = []
     seen: set[str] = set()
     for entry in value:
         if not isinstance(entry, dict):
-            raise ValidationError("files の各要素は {path, body_md} のオブジェクトで指定してください")
+            raise ValidationError(
+                "put_files の各要素は {path, body_md} のオブジェクトで指定してください"
+            )
         path = validate_file_path(entry.get("path"))
         if path in seen:
-            raise ValidationError(f"files に同じ path が重複しています: {path}")
+            raise ValidationError(f"put_files に同じ path が重複しています: {path}")
         seen.add(path)
         body_md = entry.get("body_md")
         if not isinstance(body_md, str):
-            raise ValidationError(f"files の body_md は文字列で指定してください: {path}")
+            raise ValidationError(f"put_files の body_md は文字列で指定してください: {path}")
         if len(body_md.encode("utf-8")) > MAX_BODY_BYTES:
             raise ValidationError(
                 f"ファイルのサイズが上限（{MAX_BODY_BYTES} bytes）を超えています: {path}"
             )
         result.append((path, body_md))
     return result
+
+
+def reject_files_with_body(value: Any) -> None:
+    """読み取り専用の目次 files に本文が付いていたら、put_files の取り違えとして 400 にする。
+
+    GET の結果をそのまま PUT に返す使い方は通したいので、目次の形（本文なし）の files は無視する。
+    本文付きの files だけを弾き、ファイルが黙って更新されない事故を防ぐ。
+    """
+    if not isinstance(value, list):
+        return
+    if any(isinstance(entry, dict) and "body_md" in entry for entry in value):
+        raise ValidationError(
+            "ファイルの追加・上書きは put_files で指定してください"
+            "（files は GET が返す目次で、書き込みには使えません）"
+        )
 
 
 def validate_delete_files(value: Any) -> list[str]:

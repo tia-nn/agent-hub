@@ -542,7 +542,8 @@
         a.rel = "noopener noreferrer";
         return;
       }
-      if (href.startsWith("#")) {
+      // ファイルを持たない Artifact には移動先が無いため、/apps/<slug>/ などへの通常のリンクとして残す
+      if (known.size === 0 || href.startsWith("#")) {
         return;
       }
       const resolved = resolveDocLink(baseDir, href);

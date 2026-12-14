@@ -1,4 +1,4 @@
-"""doc Artifact の複数ファイル対応（files / delete_files / ファイル単体取得）の単体テスト。"""
+"""doc Artifact の複数ファイル対応（put_files / delete_files / ファイル単体取得）の単体テスト。"""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ class ArtifactFilesApiTests(unittest.TestCase):
             "body_md": "# 概要\n\n設計書のセット",
         }
         if files is not None:
-            payload["files"] = files
+            payload["put_files"] = files
         payload.update(overrides)
         return self._call(make_agent_event("POST", "/agent/artifacts", payload))
 
@@ -144,7 +144,7 @@ class ArtifactFilesApiTests(unittest.TestCase):
         code, body = self._put(
             {
                 "expected_version": 1,
-                "files": [
+                "put_files": [
                     {"path": "a.md", "body_md": "# A"},  # 内容が同じなので書き込まない
                     {"path": "b.md", "body_md": "# B 改"},
                     {"path": "sub/d.md", "body_md": "# D"},
@@ -169,12 +169,54 @@ class ArtifactFilesApiTests(unittest.TestCase):
     def test_update_without_files_keeps_files(self) -> None:
         self._create([{"path": "a.md", "body_md": "# A"}])
 
-        # hub の編集画面のように files を送らない更新ではファイルに触らない
+        # hub の編集画面のように put_files を送らない更新ではファイルに触らない
         code, body = self._put(
             {"expected_version": 1, "title": "タイトル変更", "body_md": "# 新しい概要"}
         )
         self.assertEqual(code, 200)
         self.assertEqual([f["path"] for f in body["item"]["files"]], ["a.md"])
+        self.assertEqual(self._file_keys(), {"FILE#a.md"})
+
+    def test_get_item_round_trip_keeps_files(self) -> None:
+        self._create([{"path": "a.md", "body_md": "# A"}])
+
+        # GET の item（目次 files 付き）を一部だけ変えてそのまま PUT に返しても通り、ファイルは変わらない
+        _, got = self._call(make_agent_event("GET", f"/agent/artifacts/{_ARTIFACT_ID}"))
+        item = got["item"]
+        item["title"] = "タイトル変更"
+        item["expected_version"] = item["version"]
+        code, body = self._put(item)
+        self.assertEqual(code, 200)
+        self.assertEqual(body["item"]["title"], "タイトル変更")
+        self.assertEqual(body["item"]["files"], got["item"]["files"])
+        self.assertEqual(self._file_keys(), {"FILE#a.md"})
+        self.assertEqual(self._get_file("a.md")[1]["item"]["body_md"], "# A")
+
+    def test_files_with_body_is_rejected_as_put_files_mistake(self) -> None:
+        # files に本文を付けて送った場合は、黙って無視せず put_files を案内する
+        code, body = self._call(
+            make_agent_event(
+                "POST",
+                "/agent/artifacts",
+                {
+                    "id": _ARTIFACT_ID,
+                    "title": "t",
+                    "author_agent": "antigravity",
+                    "role_scopes": ["coding"],
+                    "artifact_kind": "doc",
+                    "files": [{"path": "a.md", "body_md": "# A"}],
+                },
+            )
+        )
+        self.assertEqual(code, 400)
+        self.assertIn("put_files", body["error"]["message"])
+
+        self.assertEqual(self._create([{"path": "a.md", "body_md": "# A"}])[0], 201)
+        code, body = self._put(
+            {"expected_version": 1, "files": [{"path": "b.md", "body_md": "# B"}]}
+        )
+        self.assertEqual(code, 400)
+        self.assertIn("put_files", body["error"]["message"])
         self.assertEqual(self._file_keys(), {"FILE#a.md"})
 
     def test_stale_version_rejects_file_changes(self) -> None:
@@ -184,7 +226,7 @@ class ArtifactFilesApiTests(unittest.TestCase):
         code, body = self._put(
             {
                 "expected_version": 1,
-                "files": [{"path": "b.md", "body_md": "# B"}],
+                "put_files": [{"path": "b.md", "body_md": "# B"}],
                 "delete_files": ["a.md"],
             }
         )
@@ -208,7 +250,7 @@ class ArtifactFilesApiTests(unittest.TestCase):
 
         self.ddb.get_item = get_then_bump  # type: ignore[method-assign]
         code, _ = self._put(
-            {"expected_version": 1, "files": [{"path": "b.md", "body_md": "# B"}]}
+            {"expected_version": 1, "put_files": [{"path": "b.md", "body_md": "# B"}]}
         )
         self.ddb.get_item = original_get  # type: ignore[method-assign]
         self.assertEqual(code, 409)
@@ -258,7 +300,7 @@ class ArtifactFilesApiTests(unittest.TestCase):
         self.assertEqual(self._create([{"path": "a.md", "body_md": "# A"}])[0], 201)
         put_cases = {
             "overlap": {
-                "files": [{"path": "a.md", "body_md": "x"}],
+                "put_files": [{"path": "a.md", "body_md": "x"}],
                 "delete_files": ["a.md"],
             },
             "delete_missing": {"delete_files": ["nothing.md"]},
@@ -280,7 +322,7 @@ class ArtifactFilesApiTests(unittest.TestCase):
         self.assertEqual(body["item"]["artifact_kind"], "pwa")
         self.assertEqual(
             self._put(
-                {"expected_version": 3, "files": [{"path": "a.md", "body_md": "x"}]}
+                {"expected_version": 3, "put_files": [{"path": "a.md", "body_md": "x"}]}
             )[0],
             400,
         )
@@ -292,7 +334,7 @@ class ArtifactFilesApiTests(unittest.TestCase):
         self.assertEqual(self._create(many[:99])[0], 201)
         # 差分で足しても総数 99 件を超えられない
         code, body = self._put(
-            {"expected_version": 1, "files": [{"path": "extra.md", "body_md": "x"}]}
+            {"expected_version": 1, "put_files": [{"path": "extra.md", "body_md": "x"}]}
         )
         self.assertEqual(code, 400)
         self.assertIn("99", body["error"]["message"])
@@ -305,14 +347,14 @@ class ArtifactFilesApiTests(unittest.TestCase):
         code_big, _ = self._put(
             {
                 "expected_version": 2,
-                "files": [{"path": f"big{i}.md", "body_md": big} for i in range(11)],
+                "put_files": [{"path": f"big{i}.md", "body_md": big} for i in range(11)],
             }
         )
         self.assertEqual(code_big, 400)
         code_ok, _ = self._put(
             {
                 "expected_version": 2,
-                "files": [{"path": f"big{i}.md", "body_md": big} for i in range(10)],
+                "put_files": [{"path": f"big{i}.md", "body_md": big} for i in range(10)],
             }
         )
         self.assertEqual(code_ok, 200)
@@ -353,7 +395,7 @@ class ArtifactFilesApiTests(unittest.TestCase):
                     "title": "非公開メモ",
                     "author_agent": "user",
                     "role_scopes": ["uncensored"],
-                    "files": [{"path": "a.md", "body_md": "# 秘密"}],
+                    "put_files": [{"path": "a.md", "body_md": "# 秘密"}],
                 },
             )
         )
@@ -363,7 +405,7 @@ class ArtifactFilesApiTests(unittest.TestCase):
         self.assertEqual(self._get_file("a.md", allowed_roles=["shared", "coding"])[0], 403)
         self.assertEqual(self._get_file("a.md", allowed_roles=["uncensored"])[0], 200)
         code_put, _ = self._put(
-            {"expected_version": 1, "files": [{"path": "b.md", "body_md": "x"}]},
+            {"expected_version": 1, "put_files": [{"path": "b.md", "body_md": "x"}]},
             allowed_roles=["shared", "coding"],
         )
         self.assertEqual(code_put, 403)
@@ -409,7 +451,7 @@ class ArtifactFilesApiTests(unittest.TestCase):
         )
 
         code, body = self._put(
-            {"expected_version": 1, "files": [{"path": "a.md", "body_md": "# A"}]}
+            {"expected_version": 1, "put_files": [{"path": "a.md", "body_md": "# A"}]}
         )
         self.assertEqual(code, 200)
         self.assertEqual(body["item"]["version"], 2)

@@ -92,7 +92,7 @@ def apply_file_changes(
     overlap = sorted({path for path, _ in upserts} & set(deletes))
     if overlap:
         raise ValidationError(
-            f"files と delete_files に同じ path が含まれています: {overlap[0]}"
+            f"put_files と delete_files に同じ path が含まれています: {overlap[0]}"
         )
 
     entries = {entry["path"]: dict(entry) for entry in current_manifest}

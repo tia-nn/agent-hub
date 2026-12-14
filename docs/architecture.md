@@ -217,7 +217,7 @@ DynamoDB は **1 アイテム最大 400KB**（日本語 Markdown でおおよそ
   - **Memory 新規作成**: `POST /agent/memories`（サーバ側で `version = 1` を採番し、`attribute_not_exists(PK)` 条件付きで誤上書きを防止）
   - **Memory 更新**: `PUT /agent/memories/{id}`（リクエストに `expected_version` 必須。`TransactWriteItems` を用いて「`SK = META` の条件付き楽観ロック更新（`version = :expected` → `:expected + 1`、競合時は `409 Conflict`）」と「旧版の `SK = VER#<6桁>`（`ttl = now + 90日`）退避」をアトミック実行）
   - **Memory 非破壊ロールバック**: `POST /web/memories/{id}/rollback`（指定バージョンの内容を取り出し、現在版を `VER#` へ退避したうえで `version + 1` の新版として復元）
-  - **Artifact 新規作成 / 更新**: `POST /agent/artifacts`（新規作成、`version = 1`、`attribute_not_exists(PK)`）と `PUT /agent/artifacts/{id}`（`expected_version` 必須の条件付き楽観ロック更新、競合時は `409 Conflict`。履歴退避なし）に分離。doc Artifact の複数ファイルは `files` / `delete_files` で差分だけ送り、`META` と `FILE#` 子アイテムを 1 回の `TransactWriteItems` で書き込む（本文は `GET /{channel}/artifacts/{id}/files/{path}`。詳細は [docs/artifacts.md §6.4](./artifacts.md#64-複数ファイルの-doc-artifact)）。
+  - **Artifact 新規作成 / 更新**: `POST /agent/artifacts`（新規作成、`version = 1`、`attribute_not_exists(PK)`）と `PUT /agent/artifacts/{id}`（`expected_version` 必須の条件付き楽観ロック更新、競合時は `409 Conflict`。履歴退避なし）に分離。doc Artifact の複数ファイルは `put_files` / `delete_files` で差分だけ送り（`files` は読み取り専用の目次）、`META` と `FILE#` 子アイテムを 1 回の `TransactWriteItems` で書き込む（本文は `GET /{channel}/artifacts/{id}/files/{path}`。詳細は [docs/artifacts.md §6.4](./artifacts.md#64-複数ファイルの-doc-artifact)）。
   - **一覧取得**: `GET /{channel}/memories`・`GET /{channel}/artifacts` は Lambda のレスポンス上限（6MB）を超えないよう本文（`body_md`）と doc Artifact の目次（`files`。代わりに `file_count`）を省いたメタデータのみを返し、`limit`（既定 50・最大 100）と不透明な `cursor`（最後に返したアイテムのキー）でページングする。
 - **主要属性（`ITEM#<id>` / `META`）**:
   - `id`（例：`art-20261209-001`, `mem-profile-001`）

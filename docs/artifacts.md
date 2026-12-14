@@ -155,7 +155,7 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 | `related_ids` | 任意 | 関連 Artifact / Memory ID の文字列配列 |
 | `tags` | 任意 | タグ文字列配列（重複自動除去） |
 | `body_md` | 任意 | Markdown 本文（UTF-8 最大 **300KB**）。複数ファイルの `doc` では概要（README）として使う |
-| `files` | 自動付与（`doc` のみ） | 複数ファイルの目次 `[{ path, title, bytes, sha256, created_at, updated_at }]`（path 順。本文は含まない）。API の `files` / `delete_files` で差分更新する（[§6.4](#64-複数ファイルの-doc-artifact)）。YAML frontmatter には書かない |
+| `files` | 自動付与（`doc` のみ） | 複数ファイルの目次 `[{ path, title, bytes, sha256, created_at, updated_at }]`（path 順。本文は含まない）。API の `put_files` / `delete_files` で差分更新する（[§6.4](#64-複数ファイルの-doc-artifact)）。読み取り専用で、`PUT` に送っても使われない。YAML frontmatter には書かない |
 | `version` | 自動付与 | 楽観ロック用整数（作成時 1、更新ごとに +1。導入前に作成された Artifact は属性なしで、1 とみなす） |
 | `created_at` / `updated_at` | 自動付与 | ISO 8601 形式 |
 
@@ -165,8 +165,8 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 - `GET /{channel}/artifacts` — 許可ロール内の Artifact 一覧を新しい順で返却（クエリフィルタ：`role`, `status`, `artifact_kind`）。一覧は本文（`body_md`）と目次（`files`）を含まないメタデータのみを返し、代わりにファイル数 `file_count` を付ける。`limit`（既定 50・最大 100）と `cursor`（前ページの `next_cursor`）でページングする。`next_cursor` が `null` なら最終ページ。本文は単体取得で取得する
 - `GET /{channel}/artifacts/{id}` — 単一取得（権限外ロールは `403`）。`body_md` と目次 `files` を返す（ファイルの本文は含まない）
 - `GET /{channel}/artifacts/{id}/files/{path}` — doc Artifact の 1 ファイルの本文を取得（`path` はパーセントエンコード。権限は親 Artifact の `role_scopes` で判定し、権限外は `403`、無いファイルは `404`）
-- `POST /{channel}/artifacts` — 新規作成（`attribute_not_exists(PK)` により重複 ID は `409 Conflict`、`role_scopes` 必須）。doc は `files: [{ path, body_md }]` で最初のファイル群を同時に登録できる
-- `PUT /{channel}/artifacts/{id}` — 楽観ロック更新（`expected_version` 必須、不一致・同時更新は `409 Conflict`〔`current_version` 付き〕。`created_at` を保持し、更新前・更新後双方の `role_scopes` に対する書込権限を検証。読み取りから書き込みまでの間に他の更新が入った場合も条件付き書き込みで `409` にする。Memory と異なり旧版の履歴退避はしない）。doc のファイルは `files`（追加・上書き）と `delete_files`（削除する path の配列）で**差分だけ**送り、どちらも省略した更新ではファイルに触らない
+- `POST /{channel}/artifacts` — 新規作成（`attribute_not_exists(PK)` により重複 ID は `409 Conflict`、`role_scopes` 必須）。doc は `put_files: [{ path, body_md }]` で最初のファイル群を同時に登録できる
+- `PUT /{channel}/artifacts/{id}` — 楽観ロック更新（`expected_version` 必須、不一致・同時更新は `409 Conflict`〔`current_version` 付き〕。`created_at` を保持し、更新前・更新後双方の `role_scopes` に対する書込権限を検証。読み取りから書き込みまでの間に他の更新が入った場合も条件付き書き込みで `409` にする。Memory と異なり旧版の履歴退避はしない）。doc のファイルは `put_files`（追加・上書き）と `delete_files`（削除する path の配列）で**差分だけ**送り、どちらも省略した更新ではファイルに触らない。単体取得の item をそのまま送り返しても、目次 `files` は無視される（本文付きの `files` は `put_files` の取り違えとして `400`）
 
 **ロール権限の判定ルール**（[backend/src/common/auth_context.py](../backend/src/common/auth_context.py)）：
 - **読込（`can_read_roles`）**: アイテムの `role_scopes` とトークンの `allowed_roles` に 1 つ以上重なりがあれば許可。
@@ -177,17 +177,17 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 設計書一式のように、まとまった複数の `.md` ファイルを 1 つの doc Artifact として登録できます（実装：[backend/src/common/doc_files.py](../backend/src/common/doc_files.py)）。`/apps/<slug>/` の S3 は認証なしで読めるため、`private_cloud` の Markdown を PWA バンドルに同梱せず、こちらを使います。
 
 - **保存の仕方**: 目次は `META` の `files` に、各ファイルの本文は子アイテム `FILE#<path>` に置きます。`body_md` は概要（README）として残ります。
-- **更新は差分だけ**: `PUT` の `files`（追加・上書き）と `delete_files`（削除）で送ります。`META` の `expected_version` を条件に、`META` と子アイテムを 1 回の `TransactWriteItems` で書き込むため、目次と本文がずれません。内容（`sha256`）が同じファイルは書き込まず、`updated_at` も変えません。
+- **更新は差分だけ**: `PUT` の `put_files`（追加・上書き）と `delete_files`（削除）で送ります。目次の `files` は読み取り専用で、`PUT` に送っても無視されます（本文付きで送ると `put_files` の取り違えとして `400`）。`META` の `expected_version` を条件に、`META` と子アイテムを 1 回の `TransactWriteItems` で書き込むため、目次と本文がずれません。内容（`sha256`）が同じファイルは書き込まず、`updated_at` も変えません。
 - **タイトル**: 各ファイルの最初のレベル 1 見出し（`# ...`。YAML frontmatter とコードブロック内は除く）を使い、無ければ拡張子を除いたファイル名にします。
 - **path の規則**: `/` 区切りの相対パスで、末尾は `.md`（小文字）。先頭の `/`・`\`・制御文字・空のセグメント・`.`・`..` は使えません。256 文字まで。日本語を使えます（Unicode は NFC に正規化して扱い、URL ではパーセントエンコードします）。大文字小文字は区別します。
-- **ファイルを持てるのは `doc` だけ**: `pwa` に `files` を指定すると `400` です。ファイルを持つ doc を `pwa` に変えるには、先に全ファイルを削除します。
+- **ファイルを持てるのは `doc` だけ**: `pwa` に `put_files` を指定すると `400` です。ファイルを持つ doc を `pwa` に変えるには、先に全ファイルを削除します。
 - **管理画面での閲覧**: `/apps/hub/` の詳細画面に目次ツリーが出て、各ファイルを開けます（本文は選んだときに 1 件ずつ取得）。Markdown 内の相対リンクは同じ Artifact 内の移動になり、ディレクトリへのリンクはその中の `README.md` / `index.md` を開きます。外部リンクは新しいタブで開きます。管理画面からファイルは編集できません（編集画面の本文欄は概要 `body_md` で、保存してもファイルは変わりません）。相対パスの画像は表示されません。
 
 | 上限（超えると `400`。分割送信には対応しない） | 値 | 理由 |
 | :--- | :--- | :--- |
 | 1 ファイルの本文 | 300KB | `body_md` と同じ |
 | 1 Artifact のファイル総数 | 99 件 | セット全体を 1 回のトランザクションで作り直せる範囲 |
-| 1 回の更新で変えるファイル（`files` + `delete_files`） | 99 件 | トランザクションは 1 回 100 件まで（うち 1 件は `META`） |
+| 1 回の更新で変えるファイル（`put_files` + `delete_files`） | 99 件 | トランザクションは 1 回 100 件まで（うち 1 件は `META`） |
 | 1 回の更新で送る本文の合計 | 3MiB | トランザクションの合計 4MB から `META` と属性の分を差し引いた余白 |
 | `META`（概要 + 目次） | 約 390KB | DynamoDB の 1 アイテム上限 400KB |
 

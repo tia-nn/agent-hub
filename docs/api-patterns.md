@@ -146,7 +146,7 @@ jq -n \
   -d @-
 ```
 
-#### 複数ファイルの doc Artifact（`files` / `delete_files`）
+#### 複数ファイルの doc Artifact（`put_files` / `delete_files`）
 doc Artifact は複数の `.md` ファイルを持てます（仕様は [docs/artifacts.md §6.4](./artifacts.md#64-複数ファイルの-doc-artifact)）。ローカルのディレクトリをまとめて送る場合は CLI ヘルパー `./infra/scripts/upload_doc_files.py` を使うのが簡単です。
 
 ```bash
@@ -154,15 +154,16 @@ doc Artifact は複数の `.md` ファイルを持てます（仕様は [docs/ar
 ./infra/scripts/upload_doc_files.py art-20261214-docs ./path/to/docs \
   --create --title "設計書一式" --role-scopes coding --author-agent antigravity
 
-# 2) API を直接使う場合: ファイルを追加・上書き（files）し、不要なファイルを削除（delete_files）する
+# 2) API を直接使う場合: ファイルを追加・上書き（put_files）し、不要なファイルを削除（delete_files）する
 #    送るのは差分だけ。どちらも省略すればファイルには触らない
+#    （GET が返す files は目次で読み取り専用。PUT に送っても無視され、本文付きで送ると 400）
 jq -n \
   --argjson expected_version 1 \
   --arg readme $'# 設計書一式\n\n更新後の README' \
   --arg api $'# API 設計\n\n...' \
   '{
     expected_version: $expected_version,
-    files: [
+    put_files: [
       { path: "README.md", body_md: $readme },
       { path: "設計/api.md", body_md: $api }
     ],

@@ -30,14 +30,15 @@ from common.http import error_response, get_query_params, json_response, parse_j
 from common.pagination import parse_limit, query_type_index_page, to_list_entry
 from common.validation import (
     ValidationError,
+    reject_files_with_body,
     validate_artifact_kind,
     validate_body_md,
     validate_delete_files,
-    validate_doc_files,
     validate_file_path,
     validate_id,
     validate_non_empty_str,
     validate_positive_int,
+    validate_put_files,
     validate_role_scopes,
     validate_sensitivity,
     validate_slug,
@@ -47,7 +48,9 @@ from common.validation import (
 
 _INTERNAL_KEYS = {"PK", "SK", "GSI1PK", "GSI1SK"}
 
-_FILES_DOC_ONLY_MESSAGE = "files / delete_files は artifact_kind が 'doc' の Artifact にだけ指定できます"
+_FILES_DOC_ONLY_MESSAGE = (
+    "put_files / delete_files は artifact_kind が 'doc' の Artifact にだけ指定できます"
+)
 
 
 def _clean_item(raw: dict[str, Any]) -> dict[str, Any]:
@@ -254,7 +257,8 @@ def create_artifact(
     related_ids = validate_string_list(body.get("related_ids"), "related_ids")
     tags = validate_string_list(body.get("tags"), "tags")
     body_md = validate_body_md(body.get("body_md"), default="")
-    upserts = validate_doc_files(body.get("files"))
+    reject_files_with_body(body.get("files"))
+    upserts = validate_put_files(body.get("put_files"))
     if body.get("delete_files") is not None:
         raise ValidationError("delete_files は更新（PUT）でのみ指定できます")
     if upserts and artifact_kind != "doc":
@@ -420,8 +424,10 @@ def update_artifact(
         else current.get("body_md", "")
     )
 
-    # files / delete_files は差分。どちらも省略した更新ではファイルに触らない
-    upserts = validate_doc_files(body.get("files"))
+    # put_files / delete_files は差分。どちらも省略した更新ではファイルに触らない。
+    # files は GET が返す目次（読み取り専用）なので、created_at などと同じく送られても使わない
+    reject_files_with_body(body.get("files"))
+    upserts = validate_put_files(body.get("put_files"))
     deletes = validate_delete_files(body.get("delete_files"))
     current_manifest = list(current.get("files") or [])
     if artifact_kind != "doc":

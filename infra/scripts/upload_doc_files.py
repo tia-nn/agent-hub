@@ -210,7 +210,7 @@ def _run(args: argparse.Namespace) -> int:
             "author_agent": args.author_agent,
             "role_scopes": role_scopes,
             "artifact_kind": "doc",
-            "files": [
+            "put_files": [
                 {"path": path, "body_md": local[path].decode("utf-8")} for path in upserts
             ],
         }
@@ -251,7 +251,7 @@ def _run(args: argparse.Namespace) -> int:
             return 0
         payload = {
             "expected_version": item.get("version", 1),
-            "files": [
+            "put_files": [
                 {"path": path, "body_md": local[path].decode("utf-8")} for path in upserts
             ],
             "delete_files": deletes,

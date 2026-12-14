@@ -21,7 +21,7 @@ description: >-
 - **実行前に読むドキュメント**:
   1. `${AGENT_HUB_DIR}/AGENTS.md` — 機密 2 層（`public` / `private_cloud`）・クレデンシャル非管理ガードレール・必須メタデータ
   2. `${AGENT_HUB_DIR}/docs/artifacts.md` — 「1 Artifact = 1 独立 PWA」の設計、厳格 CSP 要件、ソース管理の 3 パターン、メタデータ仕様、複数ファイルの doc Artifact（§6.4）
-  3. `${AGENT_HUB_DIR}/docs/api-patterns.md` — Artifact CRUD（`/agent/artifacts`、複数ファイルの `files` / `delete_files` を含む）、汎用データ API（`/agent/apps/{slug}/records`）、PWA バンドル API（`/agent/apps/{slug}/bundle`）の具体的な呼び出し例
+  3. `${AGENT_HUB_DIR}/docs/api-patterns.md` — Artifact CRUD（`/agent/artifacts`、複数ファイルの `put_files` / `delete_files` を含む）、汎用データ API（`/agent/apps/{slug}/records`）、PWA バンドル API（`/agent/apps/{slug}/bundle`）の具体的な呼び出し例
 
 ## 2. 最小限のガードレール
 
@@ -31,7 +31,7 @@ description: >-
 2. **ロール可視性（`role_scopes`）と権限境界**:
    - Artifact 登録時は必ず `role_scopes`（`shared` / `secretary` / `coding` / `uncensored`）を明示指定する。
    - `/agent/apps/{slug}/records` は `allowed_apps`、`/agent/apps/{slug}/bundle` は `deployable_apps` の範囲内のみ操作する（予約 slug `hub` は API 変更禁止）。
-   - `/apps/<slug>/` の S3 は認証なしで読めるため、`private_cloud` の Markdown を PWA バンドルに同梱しない。複数の `.md` をまとめて登録するときは、doc Artifact の複数ファイル（`files`）を使う。
+   - `/apps/<slug>/` の S3 は認証なしで読めるため、`private_cloud` の Markdown を PWA バンドルに同梱しない。複数の `.md` をまとめて登録するときは、doc Artifact の複数ファイル（書き込みは `put_files`、GET が返す `files` は読み取り専用の目次）を使う。
 3. **独立 PWA の必須要件**:
    - 対象は Android / PC Chrome 等（**iOS 対象外**）。
    - 厳格 CSP（`script-src 'self'`）に適合させるため **`index.html` + `app.js` 分離構成（インライン `<script>` 禁止）** とし、Markdown 描画時は `DOMPurify` を通す。

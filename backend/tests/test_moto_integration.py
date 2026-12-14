@@ -416,7 +416,7 @@ class MotoIntegrationTests(unittest.TestCase):
                     "title": "moto 設計書セット",
                     "author_agent": "antigravity",
                     "role_scopes": ["coding"],
-                    "files": [
+                    "put_files": [
                         {"path": "a.md", "body_md": "# A"},
                         {"path": "設計/b.md", "body_md": "# B"},
                     ],
@@ -434,7 +434,7 @@ class MotoIntegrationTests(unittest.TestCase):
                 "/agent/artifacts/art-moto-docs",
                 {
                     "expected_version": 1,
-                    "files": [{"path": "c.md", "body_md": "# C"}],
+                    "put_files": [{"path": "c.md", "body_md": "# C"}],
                     "delete_files": ["a.md"],
                 },
             ),
@@ -461,7 +461,7 @@ class MotoIntegrationTests(unittest.TestCase):
                 "/agent/artifacts/art-moto-docs",
                 {
                     "expected_version": 1,
-                    "files": [{"path": "d.md", "body_md": "# D"}],
+                    "put_files": [{"path": "d.md", "body_md": "# D"}],
                 },
             ),
         )
