@@ -146,6 +146,43 @@ jq -n \
   -d @-
 ```
 
+#### 複数ファイルの doc Artifact（`files` / `delete_files`）
+doc Artifact は複数の `.md` ファイルを持てます（仕様は [docs/artifacts.md §6.4](./artifacts.md#64-複数ファイルの-doc-artifact)）。ローカルのディレクトリをまとめて送る場合は CLI ヘルパー `./infra/scripts/upload_doc_files.py` を使うのが簡単です。
+
+```bash
+# 1) ローカルディレクトリの .md を差分アップロード（無ければ --create で新規作成）
+./infra/scripts/upload_doc_files.py art-20261214-docs ./path/to/docs \
+  --create --title "設計書一式" --role-scopes coding --author-agent antigravity
+
+# 2) API を直接使う場合: ファイルを追加・上書き（files）し、不要なファイルを削除（delete_files）する
+#    送るのは差分だけ。どちらも省略すればファイルには触らない
+jq -n \
+  --argjson expected_version 1 \
+  --arg readme $'# 設計書一式\n\n更新後の README' \
+  --arg api $'# API 設計\n\n...' \
+  '{
+    expected_version: $expected_version,
+    files: [
+      { path: "README.md", body_md: $readme },
+      { path: "設計/api.md", body_md: $api }
+    ],
+    delete_files: ["old/memo.md"]
+  }' | curl -sS --max-time 30 \
+  -X PUT "${AGENT_HUB_API_BASE_URL}/agent/artifacts/art-20261214-docs" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  -d @-
+
+# 3) 目次（files）を取得し、1 ファイルの本文を取得する（path はパーセントエンコード）
+curl -sS --max-time 15 \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  "${AGENT_HUB_API_BASE_URL}/agent/artifacts/art-20261214-docs" | jq '.item.files'
+
+curl -sS --max-time 15 \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  "${AGENT_HUB_API_BASE_URL}/agent/artifacts/art-20261214-docs/files/$(jq -rn --arg p '設計/api.md' '$p | @uri')"
+```
+
 ### 2.3 個別 Artifact PWA 用 汎用データ API（エージェント向け / ブラウザ向け）
 個別 Artifact PWA（`/apps/<app_slug>/`）が専用 Lambda を都度書かずに DynamoDB（`PK = APP#<slug>, SK = DATA#<key>`）を読み書きするための共通エンドポイントです。
 

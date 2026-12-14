@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+import unicodedata
 
 VALID_ROLES = {"shared", "secretary", "coding", "uncensored"}
 VALID_STATUSES = {"draft", "active", "archived"}
@@ -13,6 +14,8 @@ VALID_ARTIFACT_KINDS = {"pwa", "doc"}
 
 # DynamoDB 単一アイテム上限 400KB に対してメタデータ分の余白を確保する
 MAX_BODY_BYTES = 300 * 1024
+
+MAX_FILE_PATH_LENGTH = 256
 
 ID_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$")
 SLUG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
@@ -174,3 +177,71 @@ def validate_body_md(value: Any, default: str = "") -> str:
             f"body_md のサイズが上限（{MAX_BODY_BYTES} bytes）を超えています"
         )
     return value
+
+
+def validate_file_path(value: Any) -> str:
+    """doc Artifact のファイルパス（/ 区切りの相対パス・末尾 .md）を NFC 正規化して検証する。"""
+    if not isinstance(value, str) or not value:
+        raise ValidationError("path は空でない文字列で指定してください")
+    # macOS 由来の NFD 表記と手入力の NFC 表記が別ファイル扱いにならないよう揃える
+    path = unicodedata.normalize("NFC", value)
+    if len(path) > MAX_FILE_PATH_LENGTH:
+        raise ValidationError(
+            f"path は {MAX_FILE_PATH_LENGTH} 文字以内で指定してください: {path}"
+        )
+    if not path.endswith(".md"):
+        raise ValidationError(f"path は末尾を .md にしてください: {path}")
+    if path.startswith("/") or "\\" in path:
+        raise ValidationError(
+            f"path は / 区切りの相対パスで指定してください（先頭の / と \\ は使えません）: {path}"
+        )
+    if any(unicodedata.category(ch) == "Cc" for ch in path):
+        raise ValidationError("path に制御文字は使えません")
+    if any(segment in ("", ".", "..") for segment in path.split("/")):
+        raise ValidationError(
+            f"path に空のセグメント・. ・.. は使えません: {path}"
+        )
+    return path
+
+
+def validate_doc_files(value: Any) -> list[tuple[str, str]]:
+    """追加・上書きするファイル配列 [{path, body_md}] を検証し (path, body_md) の一覧で返す。"""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValidationError("files は配列で指定してください")
+    result: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for entry in value:
+        if not isinstance(entry, dict):
+            raise ValidationError("files の各要素は {path, body_md} のオブジェクトで指定してください")
+        path = validate_file_path(entry.get("path"))
+        if path in seen:
+            raise ValidationError(f"files に同じ path が重複しています: {path}")
+        seen.add(path)
+        body_md = entry.get("body_md")
+        if not isinstance(body_md, str):
+            raise ValidationError(f"files の body_md は文字列で指定してください: {path}")
+        if len(body_md.encode("utf-8")) > MAX_BODY_BYTES:
+            raise ValidationError(
+                f"ファイルのサイズが上限（{MAX_BODY_BYTES} bytes）を超えています: {path}"
+            )
+        result.append((path, body_md))
+    return result
+
+
+def validate_delete_files(value: Any) -> list[str]:
+    """削除するファイルパス配列を検証する。"""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValidationError("delete_files は文字列配列で指定してください")
+    result: list[str] = []
+    seen: set[str] = set()
+    for raw in value:
+        path = validate_file_path(raw)
+        if path in seen:
+            raise ValidationError(f"delete_files に同じ path が重複しています: {path}")
+        seen.add(path)
+        result.append(path)
+    return result

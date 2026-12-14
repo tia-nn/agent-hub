@@ -1,4 +1,8 @@
-"""Artifact CRUD ハンドラー（role_scopes による可視性制御付き）。"""
+"""Artifact CRUD ハンドラー（role_scopes による可視性制御付き）。
+
+doc Artifact は複数の Markdown ファイルを持てる。目次は META の files 属性に、
+本文は子アイテム（PK=ITEM#<id>, SK=FILE#<path>）に置き、権限は META の role_scopes で判定する。
+"""
 
 from __future__ import annotations
 
@@ -6,12 +10,21 @@ from typing import Any, Callable
 
 from common.auth_context import AuthContext
 from common.ddb import (
+    estimate_item_size,
     from_ddb_item,
     is_conditional_check_failed,
+    is_transaction_conflict,
     now_epoch,
     now_iso,
     to_ddb_item,
     to_ddb_value,
+)
+from common.doc_files import (
+    MAX_META_ITEM_BYTES,
+    FileChanges,
+    apply_file_changes,
+    build_file_item,
+    file_sk,
 )
 from common.http import error_response, get_query_params, json_response, parse_json_body
 from common.pagination import parse_limit, query_type_index_page, to_list_entry
@@ -19,6 +32,9 @@ from common.validation import (
     ValidationError,
     validate_artifact_kind,
     validate_body_md,
+    validate_delete_files,
+    validate_doc_files,
+    validate_file_path,
     validate_id,
     validate_non_empty_str,
     validate_positive_int,
@@ -31,10 +47,81 @@ from common.validation import (
 
 _INTERNAL_KEYS = {"PK", "SK", "GSI1PK", "GSI1SK"}
 
+_FILES_DOC_ONLY_MESSAGE = "files / delete_files は artifact_kind が 'doc' の Artifact にだけ指定できます"
+
 
 def _clean_item(raw: dict[str, Any]) -> dict[str, Any]:
     """DynamoDB 内部キーを除いた公開用アイテム辞書を返す。"""
     return {k: v for k, v in raw.items() if k not in _INTERNAL_KEYS}
+
+
+def _public_item(raw: dict[str, Any]) -> dict[str, Any]:
+    """単体取得・作成・更新の応答用に、目次 files を常に含めたアイテムを返す。"""
+    item = _clean_item(raw)
+    # 複数ファイル対応前に作成された Artifact は files 属性を持たない
+    item.setdefault("files", [])
+    return item
+
+
+def _to_list_item(raw: dict[str, Any]) -> dict[str, Any]:
+    """一覧用に本文と目次を除き、ファイル数だけを返す。"""
+    entry = to_list_entry(raw, _INTERNAL_KEYS)
+    entry["file_count"] = len(entry.pop("files", None) or [])
+    return entry
+
+
+def _ensure_meta_size(record: dict[str, Any]) -> None:
+    """META が DynamoDB の 1 アイテム上限に収まることを検証する。"""
+    if estimate_item_size(record) > MAX_META_ITEM_BYTES:
+        raise ValidationError(
+            "概要（body_md）と目次（files）を合わせたサイズが上限を超えています。"
+            "概要を短くするか、ファイル数やパスの長さを減らしてください"
+        )
+
+
+def _write_meta_and_files(
+    ddb_client: Any,
+    table_name: str,
+    item_id: str,
+    meta_record: dict[str, Any],
+    condition: str,
+    condition_values: dict[str, Any] | None,
+    changes: FileChanges | None,
+) -> None:
+    """META を条件付きで書き込み、ファイルの変更があれば同じトランザクションで反映する。"""
+    meta_put: dict[str, Any] = {
+        "TableName": table_name,
+        "Item": to_ddb_item(meta_record),
+        "ConditionExpression": condition,
+    }
+    if condition_values is not None:
+        meta_put["ExpressionAttributeValues"] = condition_values
+
+    if changes is None or (not changes.puts and not changes.deletes):
+        ddb_client.put_item(**meta_put)
+        return
+
+    # 目次と子アイテムがずれないよう、META の version 条件と一緒に 1 回で書き込む
+    transact_items: list[dict[str, Any]] = [{"Put": meta_put}]
+    for entry in changes.puts:
+        transact_items.append(
+            {
+                "Put": {
+                    "TableName": table_name,
+                    "Item": to_ddb_item(build_file_item(item_id, entry)),
+                }
+            }
+        )
+    for path in changes.deletes:
+        transact_items.append(
+            {
+                "Delete": {
+                    "TableName": table_name,
+                    "Key": to_ddb_item({"PK": f"ITEM#{item_id}", "SK": file_sk(path)}),
+                }
+            }
+        )
+    ddb_client.transact_write_items(TransactItems=transact_items)
 
 
 def _get_meta_item(
@@ -82,7 +169,7 @@ def list_artifacts(
     return json_response(
         200,
         {
-            "items": [to_list_entry(item, _INTERNAL_KEYS) for item in items],
+            "items": [_to_list_item(item) for item in items],
             "next_cursor": next_cursor,
         },
     )
@@ -104,7 +191,37 @@ def get_artifact(
     if not auth.can_read_roles(scopes):
         return error_response(403, "FORBIDDEN", "この Artifact を参照する権限がありません")
 
-    return json_response(200, {"item": _clean_item(item)})
+    return json_response(200, {"item": _public_item(item)})
+
+
+def get_artifact_file(
+    ddb_client: Any,
+    table_name: str,
+    auth: AuthContext,
+    item_id: str,
+    raw_path: str,
+) -> dict[str, Any]:
+    """doc Artifact の 1 ファイルを取得する（権限は親 Artifact の role_scopes で判定）。"""
+    item_id = validate_id(item_id)
+    path = validate_file_path(raw_path)
+
+    meta = _get_meta_item(ddb_client, table_name, item_id)
+    if meta is None or meta.get("type") != "artifact":
+        return error_response(404, "NOT_FOUND", "指定された Artifact が見つかりません")
+
+    scopes = meta.get("role_scopes") or ["shared"]
+    if not auth.can_read_roles(scopes):
+        return error_response(403, "FORBIDDEN", "この Artifact を参照する権限がありません")
+
+    res = ddb_client.get_item(
+        TableName=table_name,
+        Key=to_ddb_item({"PK": f"ITEM#{item_id}", "SK": file_sk(path)}),
+    )
+    raw = res.get("Item")
+    if not raw:
+        return error_response(404, "NOT_FOUND", "指定されたファイルが見つかりません")
+
+    return json_response(200, {"item": _clean_item(from_ddb_item(raw))})
 
 
 def create_artifact(
@@ -137,6 +254,11 @@ def create_artifact(
     related_ids = validate_string_list(body.get("related_ids"), "related_ids")
     tags = validate_string_list(body.get("tags"), "tags")
     body_md = validate_body_md(body.get("body_md"), default="")
+    upserts = validate_doc_files(body.get("files"))
+    if body.get("delete_files") is not None:
+        raise ValidationError("delete_files は更新（PUT）でのみ指定できます")
+    if upserts and artifact_kind != "doc":
+        raise ValidationError(_FILES_DOC_ONLY_MESSAGE)
 
     if not auth.can_write_roles(role_scopes):
         return error_response(
@@ -169,20 +291,34 @@ def create_artifact(
     if app_slug is not None:
         record["app_slug"] = app_slug
 
+    changes: FileChanges | None = None
+    if artifact_kind == "doc":
+        changes = apply_file_changes([], upserts, [], timestamp)
+        record["files"] = changes.manifest
+    _ensure_meta_size(record)
+
     try:
-        ddb_client.put_item(
-            TableName=table_name,
-            Item=to_ddb_item(record),
-            ConditionExpression="attribute_not_exists(PK)",
+        _write_meta_and_files(
+            ddb_client,
+            table_name,
+            item_id,
+            record,
+            "attribute_not_exists(PK)",
+            None,
+            changes,
         )
     except Exception as exc:
         if is_conditional_check_failed(exc):
             return error_response(
                 409, "CONFLICT", f"Artifact '{item_id}' は既に存在します"
             )
+        if is_transaction_conflict(exc):
+            return error_response(
+                409, "CONFLICT", "同時に別の書き込みがありました。最新を取得してください"
+            )
         raise
 
-    return json_response(201, {"item": _clean_item(record)})
+    return json_response(201, {"item": _public_item(record)})
 
 
 def update_artifact(
@@ -284,6 +420,19 @@ def update_artifact(
         else current.get("body_md", "")
     )
 
+    # files / delete_files は差分。どちらも省略した更新ではファイルに触らない
+    upserts = validate_doc_files(body.get("files"))
+    deletes = validate_delete_files(body.get("delete_files"))
+    current_manifest = list(current.get("files") or [])
+    if artifact_kind != "doc":
+        if upserts or deletes:
+            raise ValidationError(_FILES_DOC_ONLY_MESSAGE)
+        if current_manifest:
+            raise ValidationError(
+                "ファイルを持つ doc Artifact は artifact_kind を変更できません。"
+                "先に delete_files で全ファイルを削除してください"
+            )
+
     epoch = (now_fn or now_epoch)()
     timestamp = now_iso(epoch)
 
@@ -310,6 +459,12 @@ def update_artifact(
     if app_slug is not None:
         record["app_slug"] = app_slug
 
+    changes: FileChanges | None = None
+    if artifact_kind == "doc":
+        changes = apply_file_changes(current_manifest, upserts, deletes, timestamp)
+        record["files"] = changes.manifest
+    _ensure_meta_size(record)
+
     # 読み取り後に他の更新（role_scopes 変更を含む）が割り込んだ場合は書き込まず 409 にする
     if has_version_attr:
         condition = "attribute_exists(PK) AND version = :expected_version"
@@ -320,21 +475,21 @@ def update_artifact(
         condition = "attribute_exists(PK) AND attribute_not_exists(version)"
         condition_values = None
 
-    put_kwargs: dict[str, Any] = {
-        "TableName": table_name,
-        "Item": to_ddb_item(record),
-        "ConditionExpression": condition,
-    }
-    if condition_values is not None:
-        put_kwargs["ExpressionAttributeValues"] = condition_values
-
     try:
-        ddb_client.put_item(**put_kwargs)
+        _write_meta_and_files(
+            ddb_client,
+            table_name,
+            item_id,
+            record,
+            condition,
+            condition_values,
+            changes,
+        )
     except Exception as exc:
-        if is_conditional_check_failed(exc):
+        if is_conditional_check_failed(exc) or is_transaction_conflict(exc):
             return error_response(
                 409, "CONFLICT", "更新中に競合が発生しました。最新を取得してください"
             )
         raise
 
-    return json_response(200, {"item": _clean_item(record)})
+    return json_response(200, {"item": _public_item(record)})

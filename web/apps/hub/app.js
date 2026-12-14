@@ -21,10 +21,17 @@
     details: { artifact: {}, memory: {} },
     // 単体取得に失敗した ID ごとのエラーメッセージ（「読み込み中」のまま止めず、再試行を出すため）
     detailErrors: { artifact: {}, memory: {} },
+    // 複数ファイルの doc Artifact で表示中のファイル（null は概要 body_md）
+    selectedDocPath: null,
+    // ファイル本文は 1 件ずつ取得する。キーに sha256 を含め、更新後に古い本文を出さない
+    fileBodies: {},
+    fileErrors: {},
   };
 
   const LIST_PAGE_LIMIT = 100;
   const inflightDetails = new Set();
+  const inflightFiles = new Set();
+  let pendingDocScrollPath = null;
   // 再読込のたびに増やし、再読込前に始まった詳細取得の結果を捨てる
   let detailsGeneration = 0;
 
@@ -177,6 +184,9 @@
     const errorMessage = state.detailErrors[kind][id];
     if (detail) {
       mdDiv.innerHTML = renderMarkdownSafely(detail.body_md || "");
+      if (kind === "artifact") {
+        decorateDocLinks(mdDiv, id, "", detail.files || []);
+      }
     } else if (errorMessage) {
       const p = document.createElement("p");
       p.className = "error-text";
@@ -211,8 +221,11 @@
       state.memories = memories;
       state.details = { artifact: {}, memory: {} };
       state.detailErrors = { artifact: {}, memory: {} };
+      state.fileBodies = {};
+      state.fileErrors = {};
       detailsGeneration += 1;
       inflightDetails.clear();
+      inflightFiles.clear();
       renderArtifactList();
       renderArtifactDetail();
       renderMemoryList();
@@ -271,6 +284,9 @@
       btn.className =
         "item-card" + (item.id === state.selectedArtifactId ? " selected" : "");
       btn.addEventListener("click", () => {
+        if (state.selectedArtifactId !== item.id) {
+          state.selectedDocPath = null;
+        }
         state.selectedArtifactId = item.id;
         renderArtifactList();
         renderArtifactDetail();
@@ -287,6 +303,11 @@
         const badge = document.createElement("span");
         badge.className = "badge badge-pwa";
         badge.textContent = "PWA";
+        header.appendChild(badge);
+      } else if (item.file_count > 0) {
+        const badge = document.createElement("span");
+        badge.className = "badge badge-files";
+        badge.textContent = item.file_count + " ファイル";
         header.appendChild(badge);
       }
 
@@ -364,7 +385,322 @@
     header.appendChild(actions);
     pane.appendChild(header);
 
-    appendBodyOrLoading(pane, "artifact", item.id);
+    appendArtifactContent(pane, item);
+  }
+
+  /* ---------------- 複数ファイルの doc Artifact（閲覧のみ） ---------------- */
+
+  function encodeFilePath(path) {
+    return path.split("/").map(encodeURIComponent).join("/");
+  }
+
+  function fileCacheKey(itemId, entry) {
+    return itemId + "\n" + entry.path + "\n" + (entry.sha256 || "");
+  }
+
+  function selectDocFile(itemId, path) {
+    if (state.selectedArtifactId !== itemId) {
+      return;
+    }
+    state.selectedDocPath = path;
+    // 本文の取得前はページが短く送り切れないため、読み込み後にもう一度送る
+    pendingDocScrollPath = path;
+    renderArtifactDetail();
+    scrollToDocContent();
+  }
+
+  function scrollToDocContent() {
+    // 狭い画面では本文が目次の下に縦並びになるため、選んだら本文の先頭まで送る
+    const narrow = window.matchMedia("(max-width: 820px)").matches;
+    const target = narrow
+      ? document.querySelector("#artifact-detail .doc-content")
+      : document.getElementById("artifact-detail");
+    if (!target) {
+      return;
+    }
+    // 固定表示のトップバーに先頭が隠れないよう、その高さ分ずらす
+    const topbar = document.querySelector(".topbar");
+    const offset = (topbar ? topbar.getBoundingClientRect().height : 0) + 8;
+    const top = target.getBoundingClientRect().top;
+    if (narrow || top < offset) {
+      window.scrollTo({ top: window.scrollY + top - offset });
+    }
+  }
+
+  async function loadFileBody(itemId, entry) {
+    const key = fileCacheKey(itemId, entry);
+    if (
+      Object.prototype.hasOwnProperty.call(state.fileBodies, key) ||
+      state.fileErrors[key] ||
+      inflightFiles.has(key)
+    ) {
+      return;
+    }
+    const generation = detailsGeneration;
+    inflightFiles.add(key);
+    try {
+      const res = await window.AgentHubAuth.apiFetch(
+        "/web/artifacts/" + encodeURIComponent(itemId) + "/files/" + encodeFilePath(entry.path)
+      );
+      if (generation !== detailsGeneration) {
+        return;
+      }
+      state.fileBodies[key] = (res && res.item && res.item.body_md) || "";
+    } catch (err) {
+      if (await handleAuthError(err)) {
+        return;
+      }
+      if (generation !== detailsGeneration) {
+        return;
+      }
+      state.fileErrors[key] = err.message || "ファイルの読み込みに失敗しました";
+    } finally {
+      inflightFiles.delete(key);
+    }
+    if (state.selectedArtifactId === itemId && state.selectedDocPath === entry.path) {
+      renderArtifactDetail();
+      if (pendingDocScrollPath === entry.path) {
+        pendingDocScrollPath = null;
+        scrollToDocContent();
+      }
+    }
+  }
+
+  // 先頭の YAML frontmatter を本文と分ける（marked はそのまま見出しや罫線として描画してしまうため）
+  function splitFrontmatter(text) {
+    const source = (text || "").replace(/^﻿/, "");
+    const lines = source.split(/\r?\n/);
+    if (lines.length === 0 || lines[0].trim() !== "---") {
+      return { frontmatter: null, body: source };
+    }
+    for (let i = 1; i < lines.length; i += 1) {
+      const trimmed = lines[i].trim();
+      if (trimmed === "---" || trimmed === "...") {
+        return {
+          frontmatter: lines.slice(1, i).join("\n"),
+          body: lines.slice(i + 1).join("\n"),
+        };
+      }
+    }
+    return { frontmatter: null, body: source };
+  }
+
+  function renderDocMarkdown(mdDiv, text) {
+    const parts = splitFrontmatter(text);
+    mdDiv.innerHTML = renderMarkdownSafely(parts.body);
+    if (parts.frontmatter !== null) {
+      const details = document.createElement("details");
+      details.className = "doc-frontmatter";
+      const summary = document.createElement("summary");
+      summary.textContent = "frontmatter";
+      const pre = document.createElement("pre");
+      pre.textContent = parts.frontmatter;
+      details.appendChild(summary);
+      details.appendChild(pre);
+      mdDiv.insertBefore(details, mdDiv.firstChild);
+    }
+  }
+
+  function isExternalHref(href) {
+    return /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href) || href.startsWith("//");
+  }
+
+  // Markdown 内の相対リンクを、同じ Artifact 内のファイルパスへ解決する（範囲外は null）
+  function resolveDocLink(baseDir, href) {
+    let pathPart = href.split("#")[0].split("?")[0];
+    try {
+      pathPart = decodeURIComponent(pathPart);
+    } catch (_) {
+      // 不正なエンコードはそのまま扱う
+    }
+    if (!pathPart) {
+      return null;
+    }
+    const segments = pathPart.startsWith("/") || !baseDir ? [] : baseDir.split("/");
+    for (const seg of pathPart.split("/")) {
+      if (seg === "" || seg === ".") {
+        continue;
+      }
+      if (seg === "..") {
+        if (segments.length === 0) {
+          return null;
+        }
+        segments.pop();
+        continue;
+      }
+      segments.push(seg);
+    }
+    return segments.join("/").normalize("NFC");
+  }
+
+  function decorateDocLinks(container, itemId, baseDir, files) {
+    const known = new Set(files.map((f) => f.path));
+    container.querySelectorAll("a[href]").forEach((a) => {
+      const href = a.getAttribute("href") || "";
+      if (isExternalHref(href)) {
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        return;
+      }
+      if (href.startsWith("#")) {
+        return;
+      }
+      const resolved = resolveDocLink(baseDir, href);
+      // ディレクトリへのリンクは、その中の README.md / index.md を開く
+      const candidates = resolved
+        ? [resolved, resolved + "/README.md", resolved + "/index.md"]
+        : [];
+      const target = candidates.find((p) => known.has(p)) || null;
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        if (target) {
+          selectDocFile(itemId, target);
+        } else {
+          showToast("リンク先のファイルはこの Artifact にありません: " + (resolved || href), true);
+        }
+      });
+    });
+  }
+
+  function buildFileTree(files) {
+    const root = { dirs: new Map(), files: [] };
+    files.forEach((entry) => {
+      const segments = entry.path.split("/");
+      let node = root;
+      segments.slice(0, -1).forEach((seg) => {
+        if (!node.dirs.has(seg)) {
+          node.dirs.set(seg, { dirs: new Map(), files: [] });
+        }
+        node = node.dirs.get(seg);
+      });
+      node.files.push(entry);
+    });
+    return root;
+  }
+
+  function createDocNavButton(itemId, label, subLabel, path) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "doc-nav-item" + (state.selectedDocPath === path ? " selected" : "");
+    if (path) {
+      btn.title = path;
+    }
+    const main = document.createElement("span");
+    main.textContent = label;
+    btn.appendChild(main);
+    if (subLabel) {
+      const sub = document.createElement("span");
+      sub.className = "doc-nav-file";
+      sub.textContent = subLabel;
+      btn.appendChild(sub);
+    }
+    btn.addEventListener("click", () => selectDocFile(itemId, path));
+    return btn;
+  }
+
+  function renderTreeNode(itemId, node) {
+    const ul = document.createElement("ul");
+    ul.className = "doc-tree";
+    Array.from(node.dirs.keys())
+      .sort()
+      .forEach((name) => {
+        const li = document.createElement("li");
+        const details = document.createElement("details");
+        details.open = true;
+        const summary = document.createElement("summary");
+        summary.textContent = name + "/";
+        details.appendChild(summary);
+        details.appendChild(renderTreeNode(itemId, node.dirs.get(name)));
+        li.appendChild(details);
+        ul.appendChild(li);
+      });
+    node.files.forEach((entry) => {
+      const li = document.createElement("li");
+      const fileName = entry.path.split("/").pop();
+      li.appendChild(
+        createDocNavButton(
+          itemId,
+          entry.title || fileName,
+          entry.title && entry.title + ".md" !== fileName ? fileName : "",
+          entry.path
+        )
+      );
+      ul.appendChild(li);
+    });
+    return ul;
+  }
+
+  function appendFileBody(content, itemId, entry, files) {
+    const pathLine = document.createElement("p");
+    pathLine.className = "doc-path";
+    pathLine.textContent = entry.path + " ・ 更新: " + formatDate(entry.updated_at);
+    content.appendChild(pathLine);
+
+    const key = fileCacheKey(itemId, entry);
+    const mdDiv = document.createElement("div");
+    mdDiv.className = "markdown-body";
+    if (Object.prototype.hasOwnProperty.call(state.fileBodies, key)) {
+      renderDocMarkdown(mdDiv, state.fileBodies[key]);
+      const slash = entry.path.lastIndexOf("/");
+      decorateDocLinks(mdDiv, itemId, slash >= 0 ? entry.path.slice(0, slash) : "", files);
+    } else if (state.fileErrors[key]) {
+      const p = document.createElement("p");
+      p.className = "error-text";
+      p.textContent = "ファイルを読み込めませんでした: " + state.fileErrors[key];
+      mdDiv.appendChild(p);
+      const retryBtn = document.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.className = "btn";
+      retryBtn.textContent = "再試行";
+      retryBtn.addEventListener("click", () => {
+        delete state.fileErrors[key];
+        renderArtifactDetail();
+      });
+      mdDiv.appendChild(retryBtn);
+    } else {
+      const p = document.createElement("p");
+      p.className = "empty-hint";
+      p.textContent = "ファイルを読み込み中...";
+      mdDiv.appendChild(p);
+      loadFileBody(itemId, entry);
+    }
+    content.appendChild(mdDiv);
+  }
+
+  function appendArtifactContent(pane, item) {
+    const detail = state.details.artifact[item.id];
+    const files = detail && Array.isArray(detail.files) ? detail.files : [];
+    if (files.length === 0) {
+      appendBodyOrLoading(pane, "artifact", item.id);
+      return;
+    }
+
+    // 再読込でファイルが消えていたら概要に戻す
+    const selected = files.find((f) => f.path === state.selectedDocPath) || null;
+    if (!selected) {
+      state.selectedDocPath = null;
+    }
+
+    const layout = document.createElement("div");
+    layout.className = "doc-layout";
+
+    const nav = document.createElement("nav");
+    nav.className = "doc-nav";
+    nav.setAttribute("aria-label", "ファイル一覧（" + files.length + " 件）");
+    nav.appendChild(createDocNavButton(item.id, "概要", "", null));
+    nav.appendChild(renderTreeNode(item.id, buildFileTree(files)));
+
+    const content = document.createElement("div");
+    content.className = "doc-content";
+    if (selected) {
+      appendFileBody(content, item.id, selected, files);
+    } else {
+      appendBodyOrLoading(content, "artifact", item.id);
+    }
+
+    layout.appendChild(nav);
+    layout.appendChild(content);
+    pane.appendChild(layout);
   }
 
   /* ---------------- Memory タブ ---------------- */
@@ -622,10 +958,22 @@
     tagsInput.value = isEdit ? (existing.tags || []).join(", ") : "";
     fields.appendChild(makeFieldGroup("タグ", tagsInput));
 
+    const fileCount = isEdit && Array.isArray(existing.files) ? existing.files.length : 0;
+    if (fileCount > 0) {
+      // ファイルは差分 API / CLI で更新する。ここからの保存は files を送らないのでファイルは変わらない
+      const hint = document.createElement("p");
+      hint.className = "empty-hint";
+      hint.textContent =
+        "この Artifact の " +
+        fileCount +
+        " 件のファイルはここでは編集できません（infra/scripts/upload_doc_files.py か API で更新します）。下の本文は概要です。";
+      fields.appendChild(hint);
+    }
+
     const bodyArea = document.createElement("textarea");
     bodyArea.name = "body_md";
     bodyArea.value = isEdit ? existing.body_md || "" : "";
-    fields.appendChild(makeFieldGroup("本文（Markdown）", bodyArea));
+    fields.appendChild(makeFieldGroup(fileCount > 0 ? "概要（Markdown）" : "本文（Markdown）", bodyArea));
 
     document.getElementById("editor-dialog").showModal();
   }

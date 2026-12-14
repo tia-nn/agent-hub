@@ -98,28 +98,47 @@ class InMemoryDynamoDBClient:
         return {}
 
     def transact_write_items(self, TransactItems: list[dict[str, Any]]) -> dict[str, Any]:
+        # 実 DynamoDB と同じく、件数上限と同一アイテムへの重複操作を検証エラーにする
+        if len(TransactItems) > 100:
+            raise FakeClientError("ValidationException", "Too many transaction items")
+
         reasons: list[dict[str, str]] = []
         failed = False
+        seen_keys: set[tuple[str, str, str]] = set()
+        operations: list[tuple[str, dict[str, Any], tuple[str, str]]] = []
 
         for entry in TransactItems:
-            if "Put" not in entry:
-                raise ValueError("フェイクは Put トランザクションのみ対応しています")
-            put_spec = entry["Put"]
-            table = self._table(put_spec["TableName"])
-            item = put_spec["Item"]
-            pk = item["PK"]["S"]
-            sk = item["SK"]["S"]
-            existing = table.get((pk, sk))
+            if "Put" in entry:
+                op = "Put"
+                spec = entry["Put"]
+                key_source = spec["Item"]
+            elif "Delete" in entry:
+                op = "Delete"
+                spec = entry["Delete"]
+                key_source = spec["Key"]
+            else:
+                raise ValueError("フェイクは Put / Delete トランザクションのみ対応しています")
+            key = (key_source["PK"]["S"], key_source["SK"]["S"])
+            table_key = (spec["TableName"], *key)
+            if table_key in seen_keys:
+                raise FakeClientError(
+                    "ValidationException",
+                    "Transaction request cannot include multiple operations on one item",
+                )
+            seen_keys.add(table_key)
+
+            existing = self._table(spec["TableName"]).get(key)
             ok = self._check_condition(
                 existing,
-                put_spec.get("ConditionExpression"),
-                put_spec.get("ExpressionAttributeValues"),
+                spec.get("ConditionExpression"),
+                spec.get("ExpressionAttributeValues"),
             )
             if ok:
                 reasons.append({"Code": "None"})
             else:
                 failed = True
                 reasons.append({"Code": "ConditionalCheckFailed"})
+            operations.append((op, spec, key))
 
         if failed:
             raise FakeClientError(
@@ -128,11 +147,12 @@ class InMemoryDynamoDBClient:
                 cancellation_reasons=reasons,
             )
 
-        for entry in TransactItems:
-            put_spec = entry["Put"]
-            table = self._table(put_spec["TableName"])
-            item = put_spec["Item"]
-            table[(item["PK"]["S"], item["SK"]["S"])] = copy.deepcopy(item)
+        for op, spec, key in operations:
+            table = self._table(spec["TableName"])
+            if op == "Put":
+                table[key] = copy.deepcopy(spec["Item"])
+            else:
+                table.pop(key, None)
         return {}
 
     def query(

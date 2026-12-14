@@ -74,6 +74,14 @@ def _dispatch(
                 _ddb(), table_name, auth, item_id, event, now_fn
             )
 
+    if len(rest) >= 4 and rest[0] == "artifacts" and rest[2] == "files":
+        item_id = rest[1]
+        file_path = "/".join(rest[3:])
+        if method == "GET":
+            return artifacts.get_artifact_file(
+                _ddb(), table_name, auth, item_id, file_path
+            )
+
     if len(rest) == 3 and rest[0] == "apps" and rest[2] == "records":
         slug = rest[1]
         if method == "GET":
