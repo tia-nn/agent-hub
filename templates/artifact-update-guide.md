@@ -40,7 +40,7 @@ updated_at: YYYY-MM-DDTHH:MM:SS+09:00
 ## 書き換える範囲
 更新してよいのは、対象 Artifact の次の部分だけです。該当しないものは消してください。
 - [ ] `body_md`（例: 「## 今週」節を作り直す。それ以外の節は変えない）
-- [ ] `files` の `path`（例: `weekly/YYYY-WW.md` を追加する）
+- [ ] ファイルの `path`（`put_files` / `delete_files` で書き換える。例: `weekly/YYYY-WW.md` を追加する）
 - [ ] PWA バンドル `/apps/<app_slug>/` のファイル（例: `data.json` だけ）
 - [ ] App Records `/agent/apps/<app_slug>/records/<key>`（例: `summary-latest`）
 
