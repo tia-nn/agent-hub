@@ -57,7 +57,7 @@ https://<cloudfront-domain>/
 全独立 PWA が同一 CloudFront オリジンを共有するため、1 つの PWA の脆弱性が管理画面を含む他 PWA へ波及しないよう、以下を必須要件としています。
 
 - **S3 に実データを置かない**: CloudFront 側では Basic 認証や Cookie リダイレクトを行わず（PWA の manifest / SW 更新が不安定になるのを防ぐため）、S3 には空のアプリシェルのみを配置し、全データを API Gateway（Cognito JWT / Lambda Authorizer）で保護します。
-- **厳格な CSP（CloudFront Response Headers Policy）**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://<api-domain> https://<cognito-domain>; object-src 'none'; frame-ancestors 'none'` を強制します。
+- **厳格な CSP（CloudFront Response Headers Policy）**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.execute-api.<region>.amazonaws.com https://*.auth.<region>.amazoncognito.com; object-src 'none'; frame-ancestors 'none'; base-uri 'self'` を強制します（HSTS 等のセキュリティヘッダー詳細は [docs/infrastructure.md](./infrastructure.md) 参照）。
   - **インライン `<script>` 禁止**: 各 PWA は必ず `index.html` + `app.js` の分離構成にします。
   - 外部 CDN スクリプトを使わず、`marked` / `DOMPurify` は `/shared/vendor/` でセルフホストします。
 - **XSS 対策**: Markdown → HTML 変換の描画時は必ず `DOMPurify` でサニタイズしてから DOM へ挿入します。
@@ -148,17 +148,17 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 | `author_agent` | 必須 | `antigravity` / `meta-muse` / `openclaw-local` / `user`（最大 128 文字） |
 | `status` | 任意（既定 `active`） | `draft` → `active` → `archived` |
 | `sensitivity` | 任意（既定 `private_cloud`） | `public` / `private_cloud`（これ以外の値は `400` 拒否） |
-| `role_scopes` | **必須** | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]` の 1 件以上。うっかり全ロール共有を防ぐため省略不可（`task` は AWS 非接続のため対象外） |
+| `role_scopes` | **必須** | `["shared"]` / `["secretary"]` / `["uncensored"]` の 1 件以上（`coding` は `shared` 扱い、`task` は AWS 非接続のため対象外。全体定義は [docs/architecture.md §1.1](./architecture.md#11-データ分類モデル保存公開境界-4区分--ロール可視性-3区分) 参照） |
 | `artifact_kind` | 任意（既定 `doc`） | `pwa` / `doc` |
 | `app_slug` | `pwa` 時必須 | 小文字英数字とハイフン 1〜64 文字（例：`hub`, `my-tool`） |
 | `related_ids` | 任意 | 関連 Artifact / Memory ID の文字列配列 |
 | `tags` | 任意 | タグ文字列配列（重複自動除去） |
 | `body_md` | 任意 | Markdown 本文（UTF-8 最大 **300KB**） |
 | `version` | 自動付与 | 楽観ロック用整数（作成時 1、更新ごとに +1。導入前に作成された Artifact は属性なしで、1 とみなす） |
-| `created_at` / `updated_at` | 自動付与 | ISO 8601 形式 |
+| `created_at` / `updated_at` | 自動付与 | UTC ISO 8601 形式（`YYYY-MM-DDTHH:MM:SSZ`） |
 
 ### 6.3 Artifact CRUD API（実装：[backend/src/handlers/artifacts.py](../backend/src/handlers/artifacts.py)）
-ブラウザ向け（`/web/...`）とエージェント向け（`/agent/...`）で同じ構造を持ちます。
+全エンドポイントの詳細仕様は [docs/api-spec.md](./api-spec.md) を参照してください。ブラウザ向け（`/web/...`）とエージェント向け（`/agent/...`）で同じ構造を持ちます。
 
 - `GET /{channel}/artifacts` — 許可ロール内の Artifact 一覧を新しい順で返却（クエリフィルタ：`role`, `status`, `artifact_kind`）。一覧は本文（`body_md`）を含まないメタデータのみを返し、`limit`（既定 50・最大 100）と `cursor`（前ページの `next_cursor`）でページングする。`next_cursor` が `null` なら最終ページ。本文は単体取得で取得する
 - `GET /{channel}/artifacts/{id}` — 単一取得（権限外ロールは `403`）
@@ -171,18 +171,21 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 
 ---
 
-## 7. 保存先の使い分け（2層分離）
+## 7. 保存先の使い分け（保存・公開境界 4区分）
 
-| 機密レベル・用途 | 保存先 |
+| 区分・用途 | 保存先 |
 | :--- | :--- |
 | 公開可能な汎用資料・設計書（`public`） | GitHub パブリックリポジトリ `artifacts/YYYYMMDD_<slug>.md` または AWS DynamoDB |
-| 個人専用の非公開 Artifact・独立 PWA メタデータ（`private_cloud`） | **AWS DynamoDB**（GitHub 公開禁止。クレデンシャルは含めない） |
+| 個人専用の非公開 Artifact・独立 PWA メタデータ（`private_cloud`） | **AWS DynamoDB**（GitHub 公開禁止） |
+| 外部クラウド送信禁止（`local`）・認証情報（`credential`） | **Artifact として GitHub / AWS へ保存しない**（ローカル環境または各常駐環境ネイティブ管理のみ） |
 
 ---
 
 ## 関連ドキュメント
 - 全体設計書（正本）: [docs/architecture.md](./architecture.md)
+- AWS インフラ構成図・運用ガイド: [docs/infrastructure.md](./infrastructure.md)
+- REST API 仕様書: [docs/api-spec.md](./api-spec.md)
+- API 呼び出し例: [docs/api-patterns.md](./api-patterns.md)
 - Memory の仕組み: [docs/memory.md](./memory.md)
 - タスク移譲の仕組みと基準: [docs/agent-delegation.md](./agent-delegation.md)
 - Artifacts スキル: [.agents/skills/agent-hub-artifacts/SKILL.md](../.agents/skills/agent-hub-artifacts/SKILL.md)
-- API 呼び出し例: [docs/api-patterns.md](./api-patterns.md)

@@ -19,17 +19,18 @@ description: >-
 
 - **リポジトリの場所**: 環境変数 `AGENT_HUB_DIR` のパスを参照する（未設定の場合はワークスペース内の `agent-hub` ディレクトリを使用。見つからない場合はユーザーへ clone 先を確認する）。
 - **実行前に読むドキュメント**:
-  1. `${AGENT_HUB_DIR}/AGENTS.md` — 共通憲法・機密 2 層・エージェント区分（常駐 / オンデマンド / 非同期定期）
-  2. `${AGENT_HUB_DIR}/docs/agent-delegation.md` — 発信元 × 宛先連携マトリクス、ルーティング決定木、OpenClaw パワーアップモードのガードレール、ユースケース別の連携手順（§6）、未確認事項
+  1. `${AGENT_HUB_DIR}/AGENTS.md` — 共通憲法・データ分類（保存・公開境界 4 区分 × ロール可視性 3 区分）・エージェント区分（常駐 / オンデマンド / 非同期定期）
+  2. `${AGENT_HUB_DIR}/docs/agent-delegation.md` — 発信元 × 宛先連携マトリクス、ルーティング決定木、越境ルール、OpenClaw パワーアップモードのガードレール、ユースケース別の連携手順（§6）、未確認事項
   3. `${AGENT_HUB_DIR}/docs/api-patterns.md` — OpenClaw CLI や関連ツールの呼び出しパターン
 
 ## 2. 移譲の全体像（クイック判断軸）
 
 詳細は `${AGENT_HUB_DIR}/docs/agent-delegation.md` を正本とし、以下の優先順位で判定する。
 
-1. **機密・クレデンシャル保護（最優先）**:
-   - クレデンシャル・接続秘匿情報は各常駐環境のネイティブ管理に委譲し、エージェント間で受け渡さない（オンデマンド実行時の自 VM 内参照は可。GitHub・AWS・Featherless AI・Muse メール・Google スプレッドシート／ドライブへの転記・送信は禁止）。
-   - 外部クラウドへ一切出さない完全ローカル推論が必要 → **OpenClaw（ローカル / LM Studio）**。
+1. **データ分類（保存・公開境界 × ロール可視性）の遵守（最優先）**:
+   - `credential` は各常駐環境のネイティブ管理に委譲し、エージェント間で受け渡さない（オンデマンド実行時の自 VM 内参照のみ可。GitHub・AWS・Featherless AI・Muse メール・Google スプレッドシート／ドライブへの転記・送信は禁止）。
+   - `local`（外部クラウドへ一切出さないデータ） → **OpenClaw（ローカル / LM Studio）**。
+   - 異なるロールへ移譲する際は、移譲先ロールに許可されないスコープ（`secretary` / `uncensored`）のデータをそのまま渡さず、必要な要件だけを `shared` 相当へ抽象化して渡す（`uncensored` は OpenClaw ローカル以外へ一切持ち出し禁止）。
 2. **コーディング・開発・CLI 操作（`coding`）**:
    - 常駐エージェント（Meta Muse / OpenClaw）の **自 VM 内で Antigravity（CLI）をオンデマンドで同期実行**（セッション継続可）。
    - ローカルの Antigravity IDE は発信元として OpenClaw（同期 CLI）や Meta Muse（Muse メール）へ依頼可能。

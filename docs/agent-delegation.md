@@ -22,16 +22,23 @@
 
 ---
 
-## 2. 機密レベル 2層とクレデンシャル非管理ガードレール
+## 2. データ分類（保存・公開境界 4区分 × ロール可視性 3区分）と越境ルール
 
-タスク移譲の判断では、機能や利便性よりも **機密レベル（`sensitivity`）とクレデンシャル保護** を最優先に評価します。
+タスク移譲の判断では、機能や利便性よりも **データ分類（保存・公開境界 × ロール可視性）** を最優先に評価します（全体定義の正本は [docs/architecture.md §1.1](./architecture.md#11-データ分類モデル保存公開境界-4区分--ロール可視性-3区分)）。
 
-| 機密レベル | 対象データの例 | 保存先 | 渡してよいエージェント・経路 |
-| :--- | :--- | :--- | :--- |
-| **`public`** | 公開可能な設計書・ルール・テンプレート・汎用コード | GitHub パブリックリポジトリ / AWS DynamoDB | 全エージェント |
-| **`private_cloud`** | 個人専用の共通メモリ、進行中プロジェクト方針、非公開 Artifacts、**クレデンシャルを含まない無検閲／極秘相談** | **AWS 個人専用クラウド**（DynamoDB + 認証付き独立 PWA 群） | 認証済みエージェント（`allowed_roles` / `allowed_apps` の範囲のみ）。**OpenClaw パワーアップモード（Featherless AI）への送信可**。GitHub 公開は禁止 |
+### 2.1 保存・公開境界（4区分）
+| 区分 | 扱い | 保存先・許容経路 |
+| :--- | :--- | :--- |
+| **`public`** | 公開可能な設計書・ルール・テンプレート・汎用コード | GitHub パブリックリポジトリ / AWS DynamoDB |
+| **`private_cloud`** | 個人専用の共通メモリ・進行中プロジェクト・非公開 Artifacts・無検閲／極秘相談（`local` / `credential` 除く） | **AWS 個人専用クラウド**（DynamoDB + 独立 PWA 群）。OpenClaw パワーアップモード（Featherless AI）送信可。GitHub 公開禁止 |
+| **`local`** | 外部クラウド（AWS・Featherless AI・Google・Muse メール等）へ一切出したくないデータ | **ローカル環境のみ**（OpenClaw ローカル / LM Studio 等）。外部クラウド送信禁止 |
+| **`credential`** | API キー・パスワード・秘密鍵・AWS トークン・VPN 詳細・実 LAN IP・機器型番等 | **各常駐環境ネイティブ管理（`agent-hub` 非管理）**。GitHub・AWS・外部送信・エージェント間受け渡し禁止（自 VM 内参照のみ可） |
 
-- **クレデンシャル管理の委譲**: API キー、パスワード、秘密鍵、AWS トークン、VPN 設定詳細、自宅 LAN IP・機器型番等のクレデンシャル／接続秘匿情報は各常駐環境独自の仕組みで管理し、`agent-hub`（GitHub・AWS・Featherless AI・Muse メール・Google スプレッドシート／ドライブ・エージェント間 CLI 通信）には保存・送信・転記しない（オンデマンド実行時に自 VM 内のクレデンシャルを参照すること自体は可）。
+### 2.2 ロール可視性（3区分）と移譲時の越境ルール
+- **`shared`**: 全ロール共通（`coding` は隠すべきデータを持たないため **`shared` 扱い**）。
+- **`secretary`**: 秘書ロール（Meta Muse / OpenClaw ローカル）限定。※`task`（Gemini Tasks）へはタスクに必要な範囲のみ可。
+- **`uncensored`**: 無検閲ロール（OpenClaw ローカル〔LM Studio / Featherless AI〕）のみ。**他ロール・他エージェントへの持ち出し・移譲は一切禁止**。
+- **越境ルール**: 異なるロールへタスクを移譲する際は、**移譲先ロールに許可されていないスコープのデータは原則渡さず、必要な要件だけを抽象化（`shared` 相当）して渡す**。`task`（Gemini Tasks）へは `uncensored`・`local`・`credential` を厳格に禁止し、`shared`・`secretary` のうちタスクに必要な範囲のみ渡してよい。
 
 ---
 
@@ -46,9 +53,9 @@
 
 | 発信元 ＼ 宛先                                                       | OpenClaw（ローカル・常駐）<br>（LM Studio / Featherless AI）      | Antigravity（オンデマンド）<br>（`coding` CLI）                | Meta Muse（常駐）                  | Gemini Tasks（非同期・定期）<br>（`task`）              | AWS 個人専用クラウド API                                                            |
 | :------------------------------------------------------------- | :----------------------------------------------------- | :--------------------------------------------------- | :----------------------------- | :-------------------------------------------- | :-------------------------------------------------------------------------- |
-| **Antigravity（IDE / CLI）**<br>（`coding`）                       | **同期 CLI**<br>（自宅 VPN 経由 SSH 等 ※未確認。Featherless 直叩き禁止） | —（自己実行）                                              | **非同期**<br>（Muse メール経由・認証情報禁止） | **非同期（キュー）**<br>（Google スプシ＋ドライブ経由・クレデンシャル/`uncensored` 内容禁止） | **同期 HTTP**<br>（`coding` / `shared` + `allowed_apps`）                       |
-| **OpenClaw（ローカル・常駐）**<br>（Windows / `secretary`②・`uncensored`） | —（自己実行。大規模推論はパワーアップモード、クレデンシャル禁止）                      | **自 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可 ※CLI 仕様未確認）  | **非同期**<br>（Muse メール経由・認証情報禁止） | **非同期（キュー）**<br>（Google スプシ＋ドライブ経由・クレデンシャル/`uncensored` 内容禁止） | **同期 HTTP**<br>（`secretary` / `uncensored` / `shared` + `allowed_apps`）     |
-| **Meta Muse（常駐）**<br>（スマホ ＋ クラウド常駐 VM / `secretary`①）          | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由）      | **クラウド常駐 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可、実機確認済み） | —（自己実行）                        | **非同期（キュー）**<br>（Google スプシ＋ドライブ経由・クレデンシャル/`uncensored` 内容禁止） | **同期 HTTP**<br>（`secretary` / `shared` + `allowed_apps`、Bearer トークン・実機確認済み） |
+| **Antigravity（IDE / CLI）**<br>（`coding`）                       | **同期 CLI**<br>（自宅 VPN 経由 SSH 等 ※未確認。Featherless 直叩き禁止） | —（自己実行）                                              | **非同期**<br>（Muse メール経由・認証情報禁止） | **非同期（キュー）**<br>（Google スプシ＋ドライブ経由・`credential`/`local`/`uncensored` 禁止） | **同期 HTTP**<br>（`shared` + `allowed_apps` / `deployable_apps`）                       |
+| **OpenClaw（ローカル・常駐）**<br>（Windows / `secretary`②・`uncensored`） | —（自己実行。大規模推論はパワーアップモード、クレデンシャル禁止）                      | **自 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可。Meta Muse VM で確認済みの `agy` 仕様を前提）  | **非同期**<br>（Muse メール経由・認証情報禁止） | **非同期（キュー）**<br>（Google スプシ＋ドライブ経由・`credential`/`local`/`uncensored` 禁止） | **同期 HTTP**<br>（`secretary` / `uncensored` / `shared` + `allowed_apps` / `deployable_apps`）     |
+| **Meta Muse（常駐）**<br>（スマホ ＋ クラウド常駐 VM / `secretary`①）          | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由）      | **クラウド常駐 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可、実機確認済み） | —（自己実行）                        | **非同期（キュー）**<br>（Google スプシ＋ドライブ経由・`credential`/`local`/`uncensored` 禁止） | **同期 HTTP**<br>（`secretary` / `shared` + `allowed_apps` / `deployable_apps`、Bearer トークン・実機確認済み） |
 
 ### 3.2 オンデマンド実行モデル（常駐 VM・ユーザー環境での Antigravity 実行）
 
@@ -118,8 +125,11 @@ OpenClaw（ローカル）で通常モード（LM Studio）からパワーアッ
 
 どの経路でも、タスクを渡す前に以下を確認します。
 
-1. **クレデンシャルが含まれていないか**: 依頼文・添付・参照先に API キー・パスワード・秘密鍵・AWS トークン・VPN 設定・LAN 内 IP・機器型番が入っていないこと（§2）。必要なクレデンシャルは「宛先の環境に設定済みのもの（環境変数名など）を使ってほしい」とだけ伝える。
-2. **機密レベルと経路が合っているか**: `private_cloud` の内容を GitHub に書く経路になっていないこと。外部クラウドへ一切出したくない内容なら、宛先が OpenClaw（LM Studio）であること。また、**`uncensored` の内容は `task`（Gemini Tasks）へ渡さないこと**。
+1. **`credential` が含まれていないか**: 依頼文・添付・参照先に API キー・パスワード・秘密鍵・AWS トークン・VPN 設定・LAN 内 IP・機器型番が入っていないこと（§2.1）。必要なクレデンシャルは「宛先の環境に設定済みのもの（環境変数名など）を使ってほしい」とだけ伝える。
+2. **保存境界とロール可視性が経路・宛先に合っているか**:
+   - `private_cloud` / `local` を GitHub に書く経路になっていないこと。`local`（外部クラウド禁止）なら宛先が OpenClaw（LM Studio）であること。
+   - **移譲先ロールに許可されないスコープのデータ（例：`secretary` 限定データを `coding` へ渡す等）はそのまま渡さず、必要な要件だけを `shared` 相当へ抽象化していること**。
+   - **`uncensored` は OpenClaw ローカル以外へ一切持ち出さないこと**（`task` へは `uncensored`・`local`・`credential` 禁止、`shared`・`secretary` は必要範囲のみ可）。
 3. **依頼の最小構成がそろっているか**: 以下を依頼文に含める。
 
    | 項目 | 内容 |
@@ -154,7 +164,7 @@ OpenClaw（ローカル）で通常モード（LM Studio）からパワーアッ
 - **手順**:
   1. §6.1 のチェックを行う。特に、外部クラウドへ出したくない内容かどうかを依頼文に明記する（OpenClaw 側でパワーアップモードへ切り替えてよいかの判断材料になる）。
   2. `OPENCLAW_LOCAL_CLI` で同期実行し、結果を受け取る（[docs/api-patterns.md §3](./api-patterns.md)。コマンドの形は **未確認**）。
-  3. 結果を保存する必要があれば、OpenClaw 側が自身のトークンで AWS へ保存する。Antigravity は `uncensored` の内容を自分で Git や `coding` のメモリへ書き写さない。
+  3. 結果を保存する必要があれば、OpenClaw 側が自身のトークンで AWS へ保存する。Antigravity は `uncensored` の内容を自分で Git や `shared` のメモリへ書き写さない。
 - **渡すもの／渡さないもの**: Antigravity から Featherless AI を直接呼び出さない。無検閲・大規模推論が必要な場合も、窓口は必ず OpenClaw にする。
 - **失敗時**: Windows がオフライン、または到達できない場合は、同期実行を諦めてユーザーへ「OpenClaw に届かない」と伝える。Featherless AI の直接呼び出しで代わりに済ませない。
 
@@ -163,7 +173,7 @@ OpenClaw（ローカル）で通常モード（LM Studio）からパワーアッ
 - **前提**: 外部から Meta Muse を起動する API はないため、**Muse メールによる非同期の依頼のみ** を使う。
 - **手順**:
   1. §6.1 のチェックを行う。メールは外部の経路を通るため、クレデンシャルはもちろん、`private_cloud` の本文もメールに直接書かず、AWS の Artifact / Memory の ID で渡す。
-  2. 依頼の本文を AWS に置く必要がある場合は、Meta Muse が読めるロールで保存する。書き込めるのは自分のトークンの許可ロールの範囲内だけ（例: `coding` トークンでは `role_scopes: ["secretary"]` に書けない）なので、ロールをまたぐ引き継ぎには `shared` を使う。`shared` は全ロールから見えるため、特定のロールにしか見せたくない内容は置かない。
+  2. 依頼の本文を AWS に置く必要がある場合は、Meta Muse が読めるロールで保存する。書き込めるのは自分のトークンの許可ロールの範囲内だけ（例: Antigravity の `shared` トークンでは `role_scopes: ["secretary"]` に書けない）なので、ロールをまたぐ引き継ぎには `shared` を使う。`shared` は全ロールから見えるため、特定のロールにしか見せたくない内容は置かない。
   3. Muse メールで依頼を送る（件名・本文の書式、返信の受け取り方は **未確認**）。
   4. 同期で結果を待たない。依頼元のセッションでは「Muse メールで依頼済み」と記録して作業を終える。
 - **失敗時**: Muse メールの送信に失敗した場合は、ユーザーへ依頼内容を示し、手動で Meta Muse へ伝えてもらう。

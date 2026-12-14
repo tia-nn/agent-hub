@@ -3,11 +3,13 @@
 本ドキュメントは、**Antigravity**・**Meta Muse**・**OpenClaw（ローカル）**・**Gemini Tasks** の4エージェント（OpenClaw ローカルは通常：**LM Studio** / パワーアップ：**Featherless AI** の2バックエンド構成）を **4つのロール（`secretary` / `coding` / `uncensored` / `task`）** と **2つの軸（Artifacts / Memory）** に沿って、**同期ファースト**で安全かつ効率的に連携させるための正本設計書です。
 
 > [!TIP]
-> **トピック別の詳細ガイド**
-> 本設計書から 3 つの主要概念を切り出して整理したドキュメントも参照できます。
+> **トピック別の詳細ガイド・仕様書**
+> 本設計書から主要概念・詳細仕様を切り出して整理したドキュメントも参照できます。
 > - **エージェント間タスク移譲の仕組みと基準**: [docs/agent-delegation.md](./agent-delegation.md)
 > - **Artifacts の仕組み**: [docs/artifacts.md](./artifacts.md)
 > - **Memory の仕組み**: [docs/memory.md](./memory.md)
+> - **AWS インフラ構成図・運用ガイド**: [docs/infrastructure.md](./infrastructure.md)
+> - **REST API 仕様書**: [docs/api-spec.md](./api-spec.md)（呼び出し例は [docs/api-patterns.md](./api-patterns.md)）
 
 ---
 
@@ -24,12 +26,29 @@
   - ※**Featherless AI は独立エージェントではなく OpenClaw（ローカル）のパワーアップ用バックエンド（同一 Identity / Soul）** として位置づけ、Antigravity（`coding`）からは直接呼び出しません（`uncensored` ロールの窓口を OpenClaw に一本化）。
 - **2つの軸（同期ファースト前提のシンプル構成）**:
   - **Artifacts**: **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離構成。`agent-hub` 管理画面自体も 1 つの Artifact PWA `/apps/hub/`〔Artifacts / Memory の **2タブ構成**〕として提供）＋ 必要に応じて Markdown 成果物
-  - **Memory**: ロール可視性（`shared` / `secretary` / `coding` / `uncensored`。※現行の `task` エージェントは AWS 非接続のため、Artifact / Memory とも `task` 非対応）で分離された共通メモリ（※個別プロジェクトの記憶は Antigravity ネイティブ機能へ委譲）
+  - **Memory**: ロール可視性（`shared` / `secretary` / `uncensored`。※`coding` は `shared` 扱い、現行 `task` は AWS 非接続のため対象外）で分離された共通メモリ（※個別プロジェクトの記憶は Antigravity ネイティブ機能へ委譲）
 
-実データの扱いと公開範囲を分離するため、以下の **2層構造** を採用しています（各ツールのクレデンシャル管理は各エージェント独自の仕組みへ委譲し、`agent-hub` 内では管理しません）。
+### 1.1 データ分類モデル（保存・公開境界 4区分 × ロール可視性 3区分）
 
-1. **GitHub パブリックリポジトリ（`agent-hub` / `public`）**: 設計書・憲法（`AGENTS.md`）・SKILL・テンプレート・AWS インフラ/アプリコード（`infra/`・`backend/`・`web/`）の置き場。個人の実データやクレデンシャルは置かない。
-2. **AWS 個人専用クラウド（`private_cloud`）**: `memory` / `artifacts` および各 PWA データの正本（**DynamoDB**）と、個人認証付き **独立 PWA 群（S3 + CloudFront + Cognito）**、および **API Gateway + Lambda（Python）**。
+すべてのデータ（Memory / Artifact / タスク移譲のプロンプト・添付資料・会話コンテキスト / アプリデータ）は、以下の **2 軸** で分類・保護します。
+
+#### 軸①：保存・公開境界（どこに置いてよいか）
+| 区分 | 対象データ | 保存先・許容経路 | AWS API `sensitivity` |
+| :--- | :--- | :--- | :---: |
+| **`public`** | 設計書・ルール・テンプレート・汎用コード・匿名化済み知識 | GitHub パブリックリポジトリ（`agent-hub`）または AWS DynamoDB | 受理可 |
+| **`private_cloud`** | 個人専用の共通メモリ・進行中プロジェクト・非公開 Artifacts・無検閲／極秘相談（`local` / `credential` 除く） | **AWS 個人専用クラウド**（DynamoDB + 個人認証付き独立 PWA 群）。OpenClaw パワーアップモード（Featherless AI）送信可。GitHub 公開禁止 | 受理可 |
+| **`local`** | 外部クラウド（AWS・Featherless AI・Google・Muse メール等）へ一切出したくないデータ・完全ローカル推論用 | **ローカル環境のみ**（OpenClaw ローカル / LM Studio 等）。GitHub・AWS・外部クラウド送信禁止 | 拒否（保存禁止） |
+| **`credential`** | API キー・パスワード・秘密鍵・AWS トークン・VPN 詳細・実 LAN IP・機器型番等 | **各常駐環境のネイティブ機構で個別管理（`agent-hub` 非管理）**。GitHub・AWS・外部送信・エージェント間受け渡し禁止（オンデマンド実行時の自 VM 内参照のみ可） | 拒否（保存禁止） |
+
+#### 軸②：ロール可視性（`role_scopes`：どのロールに見せて・渡してよいか）
+| 可視性区分 | 参照・受け渡しを許可するロール | 扱う内容の例・運用方針 |
+| :--- | :--- | :--- |
+| **`shared`** | 全ロール共通（`coding` は隠すべきデータがないため **`shared` 扱い** とする） | 回答スタイル、言語方針、横断技術方針、タスク移譲用に抽象化した要件 |
+| **`secretary`** | `secretary`（Meta Muse / OpenClaw ローカル）※`task`（Gemini Tasks）へはタスクに必要な範囲のみ可 | 日常の予定傾向、生活習慣、人間関係メモ、外部サービス連携の前提 |
+| **`uncensored`** | `uncensored`（OpenClaw ローカル〔LM Studio / Featherless AI〕）のみ。**他ロール・他エージェントへの持ち出し・移譲は一切禁止** | 創作の世界観・キャラ設定、表現制約緩和が要る思考実験、極秘相談の文脈 |
+
+- **タスク移譲への適用（越境ルール）**: 異なるロールへタスクを移譲する際は、移譲先ロールに許可されないスコープのデータは原則渡さず、必要な要件だけを抽象化（`shared` 相当）して渡します。`task`（Gemini Tasks）へは `uncensored`（および `local` / `credential`）を厳格に禁止し、`shared`・`secretary` のうちタスクに必要な範囲のみ渡してよいものとします。
+- ※AWS バックエンドの現行コードには移行前の `coding` スコープ定義が残存しています（順次 `shared` へ統合予定）。
 
 ```mermaid
 flowchart TB
@@ -58,7 +77,7 @@ flowchart TB
         CF["CloudFront + S3（OAC・厳格CSP・/apps/hub/ 2タブ管理PWA 等）"]
         Cognito["Cognito User Pool（セルフサインアップ無効・MFA・/auth/callback 共通）"]
         APIGW["API Gateway HTTP API（Cognito JWT / ロール・アプリ別 Bearer 認証）"]
-        Lambda["Lambda Python（CRUD API / Authorizer〔allowed_roles, allowed_apps〕）"]
+        Lambda["Lambda Python（CRUD API / Authorizer〔allowed_roles, allowed_apps, deployable_apps〕）"]
         DDB["DynamoDB agent-hub-items（Artifacts・Memory履歴・PWAデータ正本）"]
     end
 
@@ -86,17 +105,17 @@ flowchart TB
     OCLocal -->|"自 VM 内で同期 CLI 実行"| OCAGY
 
     AGY -->|"git / gh CLI（コード・設計のみ）※Meta Muse VM 内では gh 認証不可のため公式 GitHub コネクター経由"| Repo
-    AGY -->|"HTTPS + Bearer（coding / shared / allowed_apps）"| APIGW
+    AGY -->|"HTTPS + Bearer（shared / allowed_apps / deployable_apps）"| APIGW
     AGY -->|"同期 CLI 呼出（LM Studio 直叩きなし・経路未確認）"| OCLocal
     AGY -->|"Muse メール経由で非同期依頼（認証情報禁止）"| MuseMail
     MuseMail --> Muse
 
     OCLocal -->|"パワーアップモード（クレデンシャル送信禁止）"| Featherless
     OCLocal <-->|"HTTPS + Bearer（secretary / uncensored / shared / allowed_apps）"| APIGW
-    OCAGY -->|"HTTPS + Bearer（coding / shared / allowed_apps）"| APIGW
+    OCAGY -->|"HTTPS + Bearer（shared / allowed_apps / deployable_apps）"| APIGW
 
     Muse <-->|"AWS HTTP API（Bearer トークン・実機確認済み）"| APIGW
-    MuseAGY -->|"HTTPS + Bearer（coding / shared / allowed_apps）"| APIGW
+    MuseAGY -->|"HTTPS + Bearer（shared / allowed_apps / deployable_apps）"| APIGW
 
     AGY -->|"非同期キュー投入・回収（クレデンシャル・uncensored内容禁止）"| GQueue
     OCLocal -->|"非同期キュー投入・回収（クレデンシャル・uncensored内容禁止）"| GQueue
@@ -129,9 +148,9 @@ flowchart TB
 
 | 発信元 ＼ 宛先 | OpenClaw（ローカル・常駐）<br>（通常：LM Studio / パワーアップ：Featherless AI） | Antigravity（オンデマンド）<br>（`coding` CLI） | Meta Muse（常駐）<br>（`secretary`①） | Gemini Tasks（非同期・定期）<br>（`task`） | AWS 個人専用クラウド API |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Antigravity（IDE / CLI）**<br>（`coding`） | **同期 CLI**（自宅 VPN 経由 SSH 等 ※到達経路未確認。Featherless へは直接呼ばず OpenClaw へ委譲） | —（自己実行） | **非同期**<br>（Muse メール経由・認証情報禁止） | **非同期（キュー）**<br>（Google スプシ＋ドライブ経由・クレデンシャル/`uncensored` 内容禁止） | **同期 HTTP**（`coding` / `shared` + `allowed_apps`） |
-| **OpenClaw（ローカル・常駐）**<br>（Windows / `secretary`②・`uncensored`） | —（自己実行・大規模推論時はパワーアップモードで Featherless AI API 使用、クレデンシャル送信禁止） | **自 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可 ※CLI 仕様未確認） | **非同期**<br>（Muse メール経由・認証情報禁止） | **非同期（キュー）**<br>（Google スプシ＋ドライブ経由・クレデンシャル/`uncensored` 内容禁止） | **同期 HTTP**（`secretary` / `uncensored` / `shared` + `allowed_apps`） |
-| **Meta Muse（常駐）**<br>（スマホ ＋ クラウド常駐 VM / `secretary`①） | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由） | **クラウド常駐 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可、実機確認済み） | —（自己実行） | **非同期（キュー）**<br>（Google スプシ＋ドライブ経由・クレデンシャル/`uncensored` 内容禁止） | **同期 HTTP**（`secretary` / `shared` + `allowed_apps`、Bearer トークン・実機確認済み） |
+| **Antigravity（IDE / CLI）**<br>（`coding`） | **同期 CLI**（自宅 VPN 経由 SSH 等 ※到達経路未確認。Featherless へは直接呼ばず OpenClaw へ委譲） | —（自己実行） | **非同期**<br>（Muse メール経由・認証情報禁止） | **非同期（キュー）**<br>（Google スプシ＋ドライブ経由・`credential`/`local`/`uncensored` 禁止） | **同期 HTTP**（`shared` + `allowed_apps` / `deployable_apps`） |
+| **OpenClaw（ローカル・常駐）**<br>（Windows / `secretary`②・`uncensored`） | —（自己実行・大規模推論時はパワーアップモードで Featherless AI API 使用、クレデンシャル送信禁止） | **自 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可。Meta Muse VM で確認済みの `agy` 仕様を前提） | **非同期**<br>（Muse メール経由・認証情報禁止） | **非同期（キュー）**<br>（Google スプシ＋ドライブ経由・`credential`/`local`/`uncensored` 禁止） | **同期 HTTP**（`secretary` / `uncensored` / `shared` + `allowed_apps` / `deployable_apps`） |
+| **Meta Muse（常駐）**<br>（スマホ ＋ クラウド常駐 VM / `secretary`①） | **直接 CLI 不可**<br>（PC 稼働・VPN 前提のため人間または将来ゲートウェイ経由） | **クラウド常駐 VM 内で同期 CLI 実行**<br>（VM 内クレデンシャル参照可、実機確認済み） | —（自己実行） | **非同期（キュー）**<br>（Google スプシ＋ドライブ経由・`credential`/`local`/`uncensored` 禁止） | **同期 HTTP**（`secretary` / `shared` + `allowed_apps` / `deployable_apps`、Bearer トークン・実機確認済み） |
 
 ### 3.2 オンデマンド実行モデル（常駐 VM・ユーザー環境での Antigravity 実行）
 
@@ -172,6 +191,7 @@ flowchart TD
 
 > [!NOTE]
 > 本セクションに記載する AWS リソースおよびディレクトリ（`infra/`・`backend/`・`web/`）は **実装・デプロイ済みで実運用中** です（2026-12-11 時点で Meta Muse からの一覧・登録・レコード・バンドル API 呼び出しと、独立 PWA の実データ運用を確認済み）。
+> 詳細な AWS リソース構成図・セキュリティ設定・デプロイ／トークン運用手順は [docs/infrastructure.md](./infrastructure.md)、全エンドポイントの API 仕様は [docs/api-spec.md](./api-spec.md) を参照してください。
 
 ### 4.1 技術スタックとディレクトリ構成
 - **IaC**: **AWS CDK（TypeScript）** → `infra/`
@@ -222,7 +242,7 @@ DynamoDB は **1 アイテム最大 400KB**（日本語 Markdown でおおよそ
   - `id`（例：`art-20261209-001`, `mem-profile-001`）
   - `type`（`artifact` / `memory`）
   - `title`, `body_md`, `status`, `sensitivity`（`public` / `private_cloud`）
-  - `role_scopes`（**Memory・Artifact とも必須**〔うっかり全ロール共有を防止〕: `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]`。※`task` は AWS 非接続のため対象外）
+  - `role_scopes`（**Memory・Artifact とも必須**〔うっかり全ロール共有を防止〕: `["shared"]` / `["secretary"]` / `["uncensored"]`。※`coding` は `shared` 扱い、`task` は AWS 非接続のため対象外）
   - `author_agent`, `tags`（List/Set）, `created_at`, `updated_at`（ISO 8601）
   - **Memory 用属性**: `tier`（`core` / `on_demand`）, `version`（楽観ロック用整数）
   - **Artifact 用属性**: `version`（楽観ロック用整数）, `artifact_kind`（`pwa` / `doc`）, `app_slug`（`pwa` 時の `/apps/<app_slug>/` 識別子）, `related_ids`（関連 Artifact/Memory ID 配列）
@@ -247,11 +267,7 @@ https://<cloudfront-domain>/
     │   ├── manifest.webmanifest  (id / start_url / scope = "/apps/hub/")
     │   ├── sw.js               (scope = "/apps/hub/")
     │   └── icons/
-    └── <app-slug>/             # その他の個別 Artifact PWA
-        ├── index.html
-        ├── app.js
-        ├── manifest.webmanifest  (id / start_url / scope = "/apps/<app-slug>/")
-        └── sw.js               (scope = "/apps/<app-slug>/")（アプリ単位で独立インストール）
+    └── <app-slug>/             # その他の個別 Artifact PWA（アプリ単位で独立インストール）
         ├── index.html
         ├── app.js
         ├── manifest.webmanifest  (id / start_url / scope = "/apps/<app-slug>/")
@@ -272,7 +288,7 @@ https://<cloudfront-domain>/
 
 #### PWA セキュリティ・キャッシュ要件
 全独立 PWA が同一 CloudFront オリジンを共有するため、1 つの PWA の脆弱性が他 PWA（管理画面含む）へ波及しないよう以下を必須とします。
-- **厳格な CSP（CloudFront Response Headers Policy）**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://<api-domain> https://<cognito-domain>; object-src 'none'; frame-ancestors 'none'` を強制し、**インライン `<script>` および未許可外部スクリプトを禁止** する（`app.js` 分離構成を徹底）。
+- **厳格な CSP（CloudFront Response Headers Policy）**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.execute-api.<region>.amazonaws.com https://*.auth.<region>.amazoncognito.com; object-src 'none'; frame-ancestors 'none'; base-uri 'self'` を強制し、**インライン `<script>` および未許可外部スクリプトを禁止** する（`app.js` 分離構成を徹底。HSTS 等を含む詳細は [docs/infrastructure.md](./infrastructure.md) 参照）。
 - **XSS 対策**: Markdown → HTML 変換（`marked` 等）の描画時は、必ず **`DOMPurify` によるサニタイズ** を通してから DOM へ挿入する。
 - **Cognito トークンの保持方針**: 上記の厳格な CSP + `DOMPurify` を前提として **`localStorage` に保持** し、`/apps/hub/` や各 `/apps/<app-slug>/` など同一オリジン上の独立 PWA 間でログイン状態を共有する（再起動ごとの再 MFA ログインを回避）。
 - **キャッシュ制御と Service Worker 更新戦略**:
@@ -313,19 +329,13 @@ https://<cloudfront-domain>/
 
 | 軸 | 主な役割 | 更新パターン | 特徴・設計上の取り決め |
 | :--- | :--- | :--- | :--- |
-| **Artifacts** | 調査結果・設計書・**軽量独立 PWA アプリ** 等の永続成果物 | 作成（`POST`）・更新（`PUT`） | **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離・`/apps/hub/` 2タブ管理画面含む）＋ 必要に応じて Markdown ドキュメント。`role_scopes`（必須）で可視性を制御し、非公開 PWA ソースはロール別 Private リポジトリから個別デプロイ |
+| **Artifacts** | 調査結果・設計書・**軽量独立 PWA アプリ** 等の永続成果物 | 作成（`POST`）・更新（`PUT`） | **1 Artifact = 1 軽量独立 PWA**（`index.html` + `app.js` 分離・`/apps/hub/` 2タブ管理画面含む）＋ 必要に応じて Markdown ドキュメント。`role_scopes`（必須）で可視性を制御し、非公開 PWA ソースは個人用 Private リポジトリまたは Git なし（S3 正本）から PWA バンドル API で個別デプロイ |
 | **Memory** | エージェントが前提として読む「今の状態・好み・進行中方針」 | **上書き更新**（トピック別短文を維持） | `role_scopes` で可視性分離。**承認なし自動保存 ＋ 履歴（6桁ゼロ埋め・TTL 約 3 ヶ月）・`POST`/`PUT` 分離・楽観ロック・非破壊ロールバック** で保護。個別プロジェクト記憶は Antigravity ネイティブに委譲 |
 
-#### Memory ロール可視性（`role_scopes`）× 機密レベル（`sensitivity`）マトリクス
-
-| メモリ区分 | `role_scopes` | `sensitivity` / 保存先 | 扱う内容の例・運用方針 |
-| :--- | :--- | :--- | :--- |
-| **全ロール共通** | `["shared"]` | `private_cloud`（AWS DynamoDB）<br>※公開基本方針のみ GitHub（`public`） | 回答スタイル、言語方針、自分の大枠プロファイル、横断目標 |
-| **秘書ロール限定** | `["secretary"]` | `private_cloud`（AWS DynamoDB）<br>※認証情報は各ツール独自管理（保存禁止） | 日常の予定傾向、生活習慣、人間関係メモ、外部サービス連携の前提 |
-| **無検閲ロール限定** | `["uncensored"]` | `private_cloud`（AWS DynamoDB、極秘相談含む正本。認証情報は保存禁止） | 創作の世界観・キャラ設定、表現制約緩和が要る思考実験や個人・極秘相談の文脈 |
-| **コーディング横断** | `["coding"]` | `private_cloud`（AWS DynamoDB、最小限） | 複数プロジェクト横断の技術方針・共通環境メモのみ<br>**※個別プロジェクトの記憶は Antigravity ネイティブの仕組みへ委譲し、ここには重複登録しない** |
-
-※`task` ロール（Gemini Tasks）は現時点で AWS API へ直接アクセスできないため、Memory・Artifact とも `role_scopes` の対象外とします。Gemini Tasks の成果物を AWS へ残す場合は、回収側のエージェントが自身の許可ロールまたは `shared` で保存します。
+#### Memory のロール可視性とネイティブ委譲
+データ全般の分類（保存・公開境界 4 区分 × ロール可視性 3 区分）は **§1.1** を正本とします。Memory における特記事項は以下の通りです。
+- **個別プロジェクト固有のコーディング記憶は Antigravity ネイティブの仕組みへ委譲** し、`agent-hub` 側の `shared` メモリには複数プロジェクト横断の最小限の技術方針・共通環境メモのみを置きます。
+- `task` ロール（Gemini Tasks）は AWS API 非接続のため `role_scopes` 対象外とし、成果物を AWS へ残す場合は回収側エージェントが自身の許可ロールまたは `shared` で保存します。
 
 #### Memory の「承認なし自動保存 ＋ 事後ロールバック型」ガードレール
 普段の運用摩擦を減らすためエージェントによる承認なし更新を許可する一方、API 層で以下を強制します。
@@ -348,9 +358,9 @@ https://<cloudfront-domain>/
 | `author_agent` | 必須 | `antigravity` / `meta-muse` / `openclaw-local` / `user` |
 | `status` | 必須 | `draft` / `active` / `archived` |
 | `sensitivity` | 必須 | `public` / `private_cloud` |
-| `role_scopes` | 必須 | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]`（Memory・Artifact とも明示指定必須。※`task` は AWS 非接続のため対象外） |
+| `role_scopes` | 必須 | `["shared"]` / `["secretary"]` / `["uncensored"]`（Memory・Artifact とも明示指定必須。※`coding` は `shared` 扱い、`task` は AWS 非接続のため対象外） |
 | `tier` | memory 任意 | `core`（常時読込） / `on_demand`（必要時のみ読込） |
-| `version` | memory 推奨 | 整数（`1, 2, 3...` 楽観ロック・履歴管理用） |
+| `version` | 自動管理 | 整数（`1, 2, 3...` Artifact / Memory 双方の楽観ロック用。Memory は履歴管理にも使用） |
 | `artifact_kind` | artifact 推奨 | `pwa`（軽量独立 PWA） / `doc`（Markdown 成果物） |
 | `app_slug` | pwa 時必須 | `/apps/<app_slug>/` に対応するスラッグ（例：`hub`, `my-tool`） |
 | `related_ids` | 任意 | 関連 Artifact / Memory ID の配列 |
@@ -377,6 +387,6 @@ https://<cloudfront-domain>/
 
 ### 7.2 AWS 運用上のセキュリティ・コストガードレール
 - **Cognito セルフサインアップ無効化の維持**: デプロイ後も一般ユーザーが新規登録できない設定を常に確認する。
-- **トークンローテーションとロール・アプリ別最小権限**: エージェント別 Bearer トークンは `allowed_roles` と `allowed_apps` を絞ったうえで SSM Parameter Store で管理し、万一漏洩時は即座に差し替える。
+- **トークンローテーションとロール・アプリ別最小権限**: エージェント別 Bearer トークンは `allowed_roles`・`allowed_apps`・`deployable_apps` を絞ったうえで SSM Parameter Store で管理し、万一漏洩時は即座に差し替える（手順は [docs/infrastructure.md](./infrastructure.md) 参照）。
 - **サーバーレス・従量課金構成の維持**: NAT Gateway や常時稼働インスタンスを増設せず、低コストを保つ。
 - **クレデンシャル非管理の徹底**: API キー・認証情報・自宅ネットワーク設定は各エージェント環境独自の仕組みで管理し、`agent-hub`（GitHub / AWS DynamoDB / エージェント間通信）には保存・送信しない（クレデンシャルを含まない極秘相談等のデータ正本は AWS `private_cloud` で管理）。

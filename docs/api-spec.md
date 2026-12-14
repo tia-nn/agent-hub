@@ -1,0 +1,279 @@
+# agent-hub REST API 仕様書（API Specification）
+
+本ドキュメントは、`backend/src/`（API Gateway HTTP API v2.0 + Lambda Python）が提供する全エンドポイントの **認証・認可・リクエスト／レスポンス・エラー・制約** を実装ベースでまとめた API 仕様書です。
+
+- 具体的な `curl` / `jq` 呼び出し例・CLI パターンは [docs/api-patterns.md](./api-patterns.md) を参照してください。
+- AWS インフラ構成・デプロイ・トークン発行手順は [docs/infrastructure.md](./infrastructure.md) を参照してください。
+
+---
+
+## 1. データストア設計（DynamoDB / S3）
+
+本 API が操作するバックエンドストレージ（DynamoDB シングルテーブルおよび S3 静的配信バケット）のスキーマ・パス構造です。
+
+### 1.1 DynamoDB シングルテーブル設計（`agent-hub-items`）
+- **テーブル設定**: オンデマンド課金（`PAY_PER_REQUEST`）、プライマリキー `PK` (String) / `SK` (String)、TTL 属性 `ttl`、疎インデックス `GSI1`（`GSI1PK` / `GSI1SK`、`ALL` 射影）、`RemovalPolicy.RETAIN`。
+
+| レコード種別 | `PK` | `SK` | `GSI1PK` | `GSI1SK` | TTL・特記事項 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Artifact（最新）** | `ITEM#<id>` | `META` | `TYPE#artifact` | `<updated_at>#<id>` | `version` 楽観ロック（履歴退避なし） |
+| **Memory（最新）** | `ITEM#<id>` | `META` | `TYPE#memory` | `<updated_at>#<id>` | `version` 楽観ロック |
+| **Memory 更新履歴** | `ITEM#<id>` | `VER#<6桁ゼロ埋め>` | （付与しない） | （付与しない） | `ttl = archived_epoch + 90日 (7,776,000秒)`、`archived_at` 付与。GSI1 を付けず一覧混入を防止 |
+| **アプリ汎用レコード** | `APP#<app_slug>` | `DATA#<key>` | （付与しない） | （付与しない） | `PK` 直接 Query。予約キー（`PK`/`SK`/`GSI1*`/`app_slug`/`key`/`created_at`/`updated_at`）は自動管理 |
+
+- **主要属性（`ITEM#<id>` / `META`）**:
+  - 共通: `id`, `type` (`"artifact"` / `"memory"`), `title`, `author_agent`, `status`, `sensitivity`, `role_scopes`, `version`, `tags`, `body_md`（UTF-8 最大 300KB）, `created_at`, `updated_at`
+  - Artifact 固有: `artifact_kind` (`"pwa"` / `"doc"`), `app_slug`（`pwa` 時必須）, `related_ids`
+  - Memory 固有: `tier` (`"core"` / `"on_demand"`), `restored_from_version`（ロールバック直後のみ）
+- **レスポンス時の除外**: API 応答では内部キー（`PK`, `SK`, `GSI1PK`, `GSI1SK`）を除外し、一覧 API（`GET /{ch}/artifacts`, `GET /{ch}/memories`）ではさらに `body_md` を除外します。
+
+### 1.2 S3 パス設計（独立 PWA 配信バケット・OAC 非公開）
+- **バケット設定**: パブリックアクセス全面ブロック、SSE-S3 暗号化、SSL 強制、`RemovalPolicy.RETAIN`。CloudFront OAC 経由でのみ配信し、S3 には実データを置かず空のアプリシェルのみを配置します。
+
+| S3 キープレフィックス | 公開 URL パス | デプロイ主体 | API（`ApiFunction`）の権限・保護 |
+| :--- | :--- | :--- | :--- |
+| `auth/callback/` | `/auth/callback` | CDK `BucketDeployment`（`web/`） | **操作不可**（IAM 非付与） |
+| `shared/auth.js`, `shared/vendor/` | `/shared/...` | CDK `BucketDeployment`（`web/`） | **操作不可**（IAM 非付与） |
+| `shared/config.json` | `/shared/config.json` | CDK `BucketDeployment`（デプロイ時動的生成） | **操作不可**（IAM 非付与） |
+| `apps/hub/` | `/apps/hub/`（`/` もここへリライト） | CDK `BucketDeployment`（`web/`） | **書込・削除禁止**（アプリ層 `403` ＋ IAM 明示 `Deny` の多層防御。`GET` のみ `deployable_apps` 許可時可） |
+| `apps/<app_slug>/` | `/apps/<app_slug>/` | PWA バンドル API（`/{ch}/apps/{slug}/bundle`）または `deploy_pwa.sh` | `apps/*` のみ `ListBucket` / `GetObject` / `PutObject` / `DeleteObject`（`deployable_apps` 認可・`Cache-Control: no-cache`・更新/削除時 `/apps/<slug>/*` Invalidation）。CDK 側は `prune: false` で保護 |
+
+---
+
+## 2. チャネル・認証・認可
+
+すべてのエンドポイントは `/web/...` または `/agent/...` の 2 チャネルで提供されます（ルーター実装：[backend/src/app.py](../backend/src/app.py)）。
+
+| チャネル | 想定クライアント | 認証方式 | 認可スコープ |
+| :--- | :--- | :--- | :--- |
+| **`/web/*`** | ブラウザ（`/apps/hub/` および個別独立 PWA） | API Gateway Cognito JWT Authorizer（`Authorization: Bearer <JWT>`、`claims.sub` 必須） | 個人専用 1 アカウント前提で **全ロール・全アプリ（`*`）・全デプロイ（`*`）を許可** |
+| **`/agent/*`** | 各エージェント・CLI（Antigravity / Meta Muse / OpenClaw） | Lambda Authorizer（`Authorization: Bearer <token>`、`backend/src/authorizer.py`） | SSM Parameter Store（`/agent-hub/agent-tokens`）の SHA-256 照合で付与される **`allowed_roles` / `allowed_apps` / `deployable_apps`** の範囲のみ許可 |
+
+### 認可判定ルール（[backend/src/common/auth_context.py](../backend/src/common/auth_context.py)）
+- **ロール可視性（Memory / Artifact）**:
+  - **読込（`GET`）**: アイテムの `role_scopes` とトークンの `allowed_roles` に **1 つ以上重なり（交差）** があれば許可。権限外は一覧から自動除外、単体取得は `403 FORBIDDEN`。
+  - **書込（`POST` / `PUT`）**: アイテムの `role_scopes` **すべてが `allowed_roles` の部分集合** である場合のみ許可（更新時は変更前・変更後双方を検証）。権限外は `403 FORBIDDEN`。
+- **アプリデータ（`records`）**: `allowed_apps` に `"*"` または対象 `{slug}` が含まれる場合のみ許可（権限外は `403 FORBIDDEN`）。
+- **PWA バンドル（`bundle`）**: `deployable_apps` に `"*"` または対象 `{slug}` が含まれる場合のみ許可（権限外は `403 FORBIDDEN`）。さらに予約スラッグ `hub` の書込・削除は全チャネルで `403 FORBIDDEN`。
+
+---
+
+## 3. 共通仕様
+
+### 3.1 エラーレスポンス形式
+すべてのエラーレスポンスは以下の統一 JSON 形式（`Content-Type: application/json; charset=utf-8`）で返却されます。
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "エラー内容の説明",
+    "details": {}
+  }
+}
+```
+※ `details` は競合時の `{"current_version": 2}` など補足情報がある場合のみ付与されます。
+
+| HTTP ステータス | 主な `error.code` | 発生条件 |
+| :---: | :--- | :--- |
+| `400` | `VALIDATION_ERROR` | JSON 構文不正、必須項目欠落、形式・サイズ・拡張子・`cursor`・`limit` 違反、不正な `sensitivity` 等 |
+| `401` | `UNAUTHORIZED` | 認証ヘッダー欠落・無効トークン・認証コンテキスト不足 |
+| `403` | `FORBIDDEN` | `allowed_roles` / `allowed_apps` / `deployable_apps` 権限外、予約スラッグ `hub` の変更・削除 |
+| `404` | `NOT_FOUND` | 存在しないルート、対象 ID / レコード / バンドル / ファイル / バージョン未存在 |
+| `409` | `CONFLICT` | `POST` 時の ID 重複、`PUT` / `rollback` 時の `expected_version` 不一致または同時更新競合 |
+| `413` | `PAYLOAD_TOO_LARGE` | バンドル取得時のサイズ上限超過 |
+| `500` | `CONFIG_ERROR` / `INTERNAL_SERVER_ERROR` | サーバー環境変数未設定または予期しない内部エラー |
+
+### 3.2 一覧ページネーション（Artifacts / Memory）
+- `GET /{channel}/artifacts` および `GET /{channel}/memories` は、GSI1（更新日時降順）を走査し、本文（`body_md`）を省いたメタデータ配列と `next_cursor` を返します。
+- **クエリパラメータ**:
+  - `limit`: 1〜100 の整数（既定 `50`）
+  - `cursor`: 前回レスポンスの `next_cursor`（Base64URL エンコードされた不透明カーソル。最終ページでは `next_cursor: null`）
+
+### 3.3 共通フィールド制約（[backend/src/common/validation.py](../backend/src/common/validation.py)）
+
+| 項目 | 制約・許可値 |
+| :--- | :--- |
+| `id` / `key` | `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`（1〜128 文字） |
+| `app_slug` | `^[a-z0-9][a-z0-9-]{0,63}$`（小文字英数字とハイフン 1〜64 文字） |
+| `title` | 空でない文字列（最大 512 文字、前後空白トリム） |
+| `author_agent` | 空でない文字列（最大 128 文字、前後空白トリム） |
+| `status` | `"draft"` / `"active"` / `"archived"`（新規既定 `"active"`） |
+| `sensitivity` | `"public"` / `"private_cloud"` のみ（新規既定 `"private_cloud"`。`local` / `credential` 等は `400` 拒否） |
+| `role_scopes` | 1 件以上の配列（重複除去・順序維持）。現行実装の有効値: `"shared"`, `"secretary"`, `"coding"`, `"uncensored"`（※データ分類方針見直しにより `"coding"` は今後 `"shared"` へ統合予定） |
+| `body_md` | 文字列、UTF-8 最大 **300KB（307,200 bytes）** |
+| `created_at` / `updated_at` | サーバー自動付与、UTC ISO 8601 形式（`YYYY-MM-DDTHH:MM:SSZ`） |
+
+---
+
+## 4. エンドポイント一覧
+
+| カテゴリ            | メソッド           | パス                                     | チャネル            | 概要                                |
+| :-------------- | :------------- | :------------------------------------- | :-------------- | :-------------------------------- |
+| **Artifacts**   | `GET`          | `/{ch}/artifacts`                      | `web` / `agent` | Artifact 一覧取得（ページング、`body_md` 省略） |
+|                 | `POST`         | `/{ch}/artifacts`                      | `web` / `agent` | Artifact 新規作成（`version=1`）        |
+|                 | `GET`          | `/{ch}/artifacts/{id}`                 | `web` / `agent` | Artifact 単体取得（`body_md` 含む）       |
+|                 | `PUT`          | `/{ch}/artifacts/{id}`                 | `web` / `agent` | Artifact 楽観ロック更新（部分更新）            |
+| **PWA バンドル**    | `PUT` / `POST` | `/{ch}/apps/{slug}/bundle`             | `web` / `agent` | PWA バンドル一括同期デプロイ（JSON / ZIP）      |
+|                 | `GET`          | `/{ch}/apps/{slug}/bundle`             | `web` / `agent` | デプロイ済みファイル一覧取得（任意で中身込み）           |
+|                 | `GET`          | `/{ch}/apps/{slug}/bundle/{file_path}` | `web` / `agent` | デプロイ済み単一ファイル取得                    |
+|                 | `DELETE`       | `/{ch}/apps/{slug}/bundle`             | `web` / `agent` | デプロイ済みバンドル全削除                     |
+| **App Records** | `GET`          | `/{ch}/apps/{slug}/records`            | `web` / `agent` | アプリ汎用レコード全件取得                     |
+|                 | `GET`          | `/{ch}/apps/{slug}/records/{key}`      | `web` / `agent` | アプリ汎用レコード単体取得                     |
+|                 | `PUT`          | `/{ch}/apps/{slug}/records/{key}`      | `web` / `agent` | アプリ汎用レコード作成・上書き保存                 |
+|                 | `DELETE`       | `/{ch}/apps/{slug}/records/{key}`      | `web` / `agent` | アプリ汎用レコード削除                       |
+| **Memories**    | `GET`          | `/{ch}/memories`                       | `web` / `agent` | Memory 一覧取得（ページング、`body_md` 省略）   |
+|                 | `POST`         | `/{ch}/memories`                       | `web` / `agent` | Memory 新規作成（`version=1`）          |
+|                 | `GET`          | `/{ch}/memories/{id}`                  | `web` / `agent` | Memory 単体取得（`body_md` 含む）         |
+|                 | `PUT`          | `/{ch}/memories/{id}`                  | `web` / `agent` | Memory 楽観ロック更新（旧版を `VER#` 退避）     |
+|                 | `GET`          | `/web/memories/{id}/versions`          | **`web` のみ**    | 退避済み更新履歴一覧取得（降順）                  |
+|                 | `POST`         | `/web/memories/{id}/rollback`          | **`web` のみ**    | 指定バージョンからの非破壊ロールバック               |
+
+---
+
+## 5. Artifacts API（[artifacts.py](../backend/src/handlers/artifacts.py)）
+
+削除エンドポイントは持たず、`status: "archived"` で論理管理します。履歴退避は行いません。
+
+### `GET /{channel}/artifacts`
+- **クエリ**: `role`, `status`, `artifact_kind`（`"pwa"` / `"doc"`）, `limit`, `cursor`
+- **レスポンス `200 OK`**: `{"items": [ArtifactSummary...], "next_cursor": "<cursor>|null"}`（`body_md` は除外）
+
+### `GET /{channel}/artifacts/{id}`
+- **レスポンス `200 OK`**: `{"item": Artifact}`（`body_md` 含む）
+- **主なエラー**: `403 FORBIDDEN`（権限外ロール）、`404 NOT_FOUND`
+
+### `POST /{channel}/artifacts`
+- **リクエストボディ（JSON）**:
+  - 必須: `id`, `title`, `author_agent`, `role_scopes`（1 件以上）, `app_slug`（`artifact_kind == "pwa"` 時）
+  - 任意: `status`（既定 `"active"`）, `sensitivity`（既定 `"private_cloud"`）, `artifact_kind`（`"pwa"` / `"doc"`、既定 `"doc"`）, `app_slug`, `related_ids`（文字列配列）, `tags`（文字列配列）, `body_md`（既定 `""`）
+- **レスポンス `201 Created`**: `{"item": Artifact}`（`version: 1` 自動付与）
+- **主なエラー**: `400 VALIDATION_ERROR`, `403 FORBIDDEN`, `409 CONFLICT`（ID 重複）
+
+### `PUT /{channel}/artifacts/{id}`
+- **リクエストボディ（JSON）**:
+  - 必須: `expected_version`（1 以上の整数。`version` 属性未付与の旧データは `1` とみなす）
+  - 任意（省略フィールドは既存値を維持する部分更新）: `title`, `author_agent`, `status`, `sensitivity`, `role_scopes`, `artifact_kind`, `app_slug`（`null` で解除可、ただし `pwa` 時は必須）, `related_ids`, `tags`, `body_md`
+- **レスポンス `200 OK`**: `{"item": Artifact}`（`version = expected_version + 1`、`created_at` は維持）
+- **主なエラー**: `400`, `403`（変更前後いずれかの `role_scopes` 権限外）, `404`, `409`（`details.current_version` 付き）
+
+---
+
+## 6. PWA バンドル API（[app_bundles.py](../backend/src/handlers/app_bundles.py)）
+
+S3 の `apps/{slug}/` 配下を管理し、更新・削除時に CloudFront（`/apps/{slug}/*`）のキャッシュ無効化を実行します。
+
+### 共通制約
+- **予約スラッグ保護**: `slug == "hub"` の `PUT` / `POST` / `DELETE` は `403 FORBIDDEN`（CDK デプロイ専用）。
+- **ファイルパス検証**: 最大 256 文字、`\`・先頭/末尾 `/`・制御文字・`.` / `..` / 空セグメント禁止。
+- **許可拡張子（16 種）**: `.html`, `.js`, `.mjs`, `.css`, `.json`, `.webmanifest`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.ico`, `.txt`, `.md`, `.woff2`（`Content-Type` はサーバー側で決定）。
+- **サイズ・件数上限**: 最大 **50 ファイル**、展開後合計 **4MiB（4,194,304 bytes）**、ルート直下 `index.html` 必須。
+
+### `PUT` / `POST /{channel}/apps/{slug}/bundle`
+- **リクエスト（2 形式対応）**:
+  1. **JSON 形式**（`Content-Type: application/json` または省略）:
+     ```json
+     {
+       "files": {
+         "index.html": "<!doctype html>...",
+         "app.js": { "content": "console.log('ok');", "encoding": "utf-8" },
+         "icons/icon.png": { "content": "<base64>", "encoding": "base64" }
+       }
+     }
+     ```
+  2. **ZIP 形式**（`Content-Type: application/zip` または `application/octet-stream`）: ルート直下に `index.html` を含む ZIP バイナリ（ZIP 爆弾対策・重複パス検証あり）。
+- **動作**: 全ファイルを `CacheControl: no-cache` で S3 へアップロードし、バンドルに含まれない既存オブジェクトを削除後、CloudFront Invalidation を発行。
+- **レスポンス `200 OK`**:
+  ```json
+  {
+    "app_slug": "my-tool",
+    "url_path": "/apps/my-tool/",
+    "uploaded": ["app.js", "index.html"],
+    "deleted": ["old.js"],
+    "total_bytes": 1234,
+    "invalidation_id": "IXXXXXXXX"
+  }
+  ```
+
+### `GET /{channel}/apps/{slug}/bundle`
+- **クエリ**: `include_content`（`true` / `1` / `yes` で各ファイルの中身を同梱。合計文字数が `4,194,304` 超の場合は `413 PAYLOAD_TOO_LARGE`）
+- **レスポンス `200 OK`**:
+  ```json
+  {
+    "app_slug": "my-tool",
+    "url_path": "/apps/my-tool/",
+    "files": [
+      {
+        "path": "index.html",
+        "size": 512,
+        "last_modified": "2026-12-14T00:00:00+00:00",
+        "content_type": "text/html; charset=utf-8",
+        "encoding": "utf-8",
+        "content": "..."
+      }
+    ]
+  }
+  ```
+  ※ `include_content` 未指定時は `content_type` / `encoding` / `content` を含みません。テキスト拡張子は `utf-8`、バイナリは `base64`。
+- **主なエラー**: `403`, `404`（未デプロイ）, `413`
+
+### `GET /{channel}/apps/{slug}/bundle/{file_path}`
+- **パス**: `{file_path}` はサブディレクトリを含む相対パス（例：`icons/icon-192.png`）。
+- **レスポンス `200 OK`**: `{"app_slug", "path", "size", "content_type", "encoding", "content"}`
+- **主なエラー**: `400`（パス/拡張子不正）, `403`, `404`, `413`
+
+### `DELETE /{channel}/apps/{slug}/bundle`
+- **動作**: `apps/{slug}/` 配下の全オブジェクトを削除し、CloudFront Invalidation を発行。
+- **レスポンス `200 OK`**: `{"deleted": true, "app_slug": "my-tool", "deleted_files": [...], "invalidation_id": "..."}`
+- **主なエラー**: `403`（`hub` または権限外）, `404`（未デプロイ）
+
+---
+
+## 7. アプリ汎用データ API（[app_records.py](../backend/src/handlers/app_records.py)）
+
+DynamoDB の `PK = APP#<slug>, SK = DATA#<key>` を操作します（`allowed_apps` 認可）。楽観ロックは未実装で、`PUT` は無条件上書きです。
+
+### `GET /{channel}/apps/{slug}/records`
+- **レスポンス `200 OK`**: `{"app_slug": "<slug>", "items": [Record...]}`（ページングなし・全件返却）
+
+### `GET /{channel}/apps/{slug}/records/{key}`
+- **レスポンス `200 OK`**: `{"item": Record}`（存在しない場合は `404 NOT_FOUND`）
+
+### `PUT /{channel}/apps/{slug}/records/{key}`
+- **リクエストボディ**: 任意の JSON オブジェクト（UTF-8 シリアライズ後 **300KB 上限**）。システム予約キー（`PK`, `SK`, `GSI1PK`, `GSI1SK`, `app_slug`, `key`, `created_at`, `updated_at`）は自動管理され、リクエスト内の同名キーは無視されます。
+- **レスポンス `200 OK`**: `{"item": Record}`（既存レコードがある場合は `created_at` を保持）
+
+### `DELETE /{channel}/apps/{slug}/records/{key}`
+- **レスポンス `200 OK`**: `{"deleted": true, "app_slug": "<slug>", "key": "<key>"}`
+- **主なエラー**: `403`, `404`（対象レコードが存在しない場合）
+
+---
+
+## 8. Memory API（[memories.py](../backend/src/handlers/memories.py)）
+
+> [!NOTE]
+> Memory の運用仕様は一部検討中のため、以下は現行実装のリファレンスです。削除エンドポイントは持たず、`status: "archived"` で論理管理します。
+
+### `GET /{channel}/memories`
+- **クエリ**: `role`, `status`, `tier`（`"core"` / `"on_demand"`）, `tag`, `limit`, `cursor`
+- **レスポンス `200 OK`**: `{"items": [MemorySummary...], "next_cursor": "<cursor>|null"}`（`body_md` 除外）
+
+### `GET /{channel}/memories/{id}`
+- **レスポンス `200 OK`**: `{"item": Memory}`（`body_md` 含む）
+
+### `POST /{channel}/memories`
+- **リクエストボディ**: 必須 `id`, `title`, `author_agent`, `role_scopes`／任意 `status`（既定 `"active"`）, `sensitivity`（既定 `"private_cloud"`）, `tier`（既定 `"on_demand"`）, `tags`, `body_md`
+- **レスポンス `201 Created`**: `{"item": Memory}`（`version: 1` 自動付与、重複 ID は `409 CONFLICT`）
+
+### `PUT /{channel}/memories/{id}`
+- **リクエストボディ**: 必須 `expected_version`／任意（部分更新） `title`, `author_agent`, `status`, `sensitivity`, `role_scopes`, `tier`, `tags`, `body_md`
+- **動作**: `TransactWriteItems` で `SK = META` を `version + 1` へ更新すると同時に、旧版を `SK = VER#<6桁ゼロ埋め>`（`ttl = +90日`, `archived_at` 付き, GSI1 属性なし）へアトミック退避。
+- **レスポンス `200 OK`**: `{"item": Memory}`（競合時 `409 CONFLICT`）
+
+### `GET /web/memories/{id}/versions`（`web` 専用）
+- **レスポンス `200 OK`**: `{"memory_id": "<id>", "items": [ArchivedMemory...]}`（`VER#` 降順、各要素に `body_md`・`archived_at`・`ttl` を含む）
+
+### `POST /web/memories/{id}/rollback`（`web` 専用）
+- **リクエストボディ**: 必須 `target_version`（1 以上の整数）、任意 `expected_version`
+- **動作**: 現在版を `VER#` へ退避したうえで、指定バージョンの内容を `version + 1`・`restored_from_version: target_version` として非破壊復元。
+- **レスポンス `200 OK`**: `{"item": Memory}`（競合時 `409`、対象バージョンなし `404`）

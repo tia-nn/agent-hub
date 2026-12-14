@@ -1,6 +1,7 @@
 # API・CLI 呼び出し・同期コマンドリファレンス
 
-本ドキュメントは共通スキル（`agent-hub-artifacts` / `agent-hub-delegation`）から参照する、`curl` + `jq` / OpenClaw CLI / `git` / `gh` を使った実行パターン集です。
+本ドキュメントは共通スキル（`agent-hub-artifacts` / `agent-hub-delegation`）から参照する、`curl` + `jq` / OpenClaw CLI / `git` / `gh` を使った実行パターン集（クックブック）です。
+全エンドポイントの正式な仕様（リクエスト／レスポンス・エラーコード・認可・制約）は **[docs/api-spec.md](./api-spec.md)** を参照してください。
 シェル変数の直接文字列連結による JSON エスケープ破損を防ぐため、ペイロード組み立てには **`jq -n`** を使用します。
 
 ---
@@ -30,7 +31,7 @@
 
 ### 2.1 Memory の一覧取得・新規作成（`POST`）・更新（`PUT`）・ロールバック
 ```bash
-# 自ロールで参照許可された Memory 一覧の取得（例：coding トークンなら shared + coding のみ返却）
+# 自ロールで参照許可された Memory 一覧の取得（例：shared のみ許可トークンなら shared のみ返却）
 # 一覧は本文（body_md）を含まないメタデータのみ。limit（既定 50・最大 100）と cursor でページングする
 curl -sS --max-time 15 \
   -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
@@ -59,7 +60,7 @@ jq -n \
     author_agent: $author,
     status: "active",
     sensitivity: "private_cloud",
-    role_scopes: ["coding"],
+    role_scopes: ["shared"],
     tier: "core",
     tags: ["memory", "coding"],
     body_md: $body
@@ -80,7 +81,7 @@ jq -n \
     author_agent: $author,
     status: "active",
     sensitivity: "private_cloud",
-    role_scopes: ["coding"],
+    role_scopes: ["shared"],
     tier: "core",
     expected_version: $expected_version,
     tags: ["memory", "coding"],

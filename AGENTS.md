@@ -8,19 +8,33 @@
 - **既存手段＋軽量クラウド API の活用**: 共通 MCP サーバーの新設は前提とせず、AWS 上の軽量 REST API（API Gateway + Lambda + DynamoDB：構築・デプロイ済み、実運用中）と既存の CLI・OpenAI 互換 API・既存 MCP / コネクターを組み合わせて運用する。
 - **秘書・無検閲ロールのシステムプロンプト委譲**: 秘書・無検閲ロール（Meta Muse / OpenClaw ローカル）はそれぞれ独自の **Identity / Soul**（ペルソナ・システムプロンプト）を保持しているため、`agent-hub` 側ではシステムプロンプトを定義せず、接続経路・ロール権限・機密境界のみを定める。
 
-## 2. 機密レベル定義（2層構造）とクレデンシャル非管理ガードレール
+## 2. データ分類（保存・公開境界 4区分 × ロール可視性 3区分）
 
-| レベル | 扱い | 保存先 | 渡してよいエージェント |
-| :--- | :--- | :--- | :--- |
-| **`public`** | 公開可能・一般技術情報・匿名化済み知識 | GitHub パブリックリポジトリ（設計・ルール・コード・テンプレート）または AWS DynamoDB | 全エージェント |
-| **`private_cloud`** | 個人専用の共通メモリ・進行中プロジェクト・非公開 Artifacts・**無検閲／極秘相談（クレデンシャル除く）** | **AWS 個人専用クラウド**（認証付き DynamoDB + 独立 PWA 群） | 認証済みエージェント（`allowed_roles` / `allowed_apps` の範囲のみ。OpenClaw パワーアップモード〔Featherless AI バックエンド〕への送信可） |
+すべてのデータ（Memory / Artifact / タスク移譲のプロンプト・添付資料・会話コンテキスト / アプリデータ）は、**「保存・公開境界」** と **「ロール可視性（`role_scopes`）」** の 2 軸で管理します。
 
-- **クレデンシャル管理の委譲（`agent-hub` 非管理）**: API キー・パスワード・秘密鍵・AWS トークン・VPN 詳細・実 LAN IP 等のクレデンシャル／接続秘匿情報は、各エージェント環境（Meta Muse / OpenClaw それぞれの独自機構、および CLI 実行時の環境変数等）で個別に管理し、`agent-hub`（GitHub / AWS DynamoDB / ローカル共有ディレクトリ）では管理・共有しない。
+### 2.1 保存・公開境界（どこに置いてよいか）
+
+| 区分 | 扱い | 保存先・許容経路 | AWS API `sensitivity` |
+| :--- | :--- | :--- | :---: |
+| **`public`** | 公開可能・一般技術情報・匿名化済み知識 | GitHub パブリックリポジトリ（設計・ルール・コード・テンプレート）または AWS DynamoDB | 受理可 |
+| **`private_cloud`** | 個人専用の共通メモリ・進行中プロジェクト・非公開 Artifacts・**無検閲／極秘相談（`local` / `credential` 除く）** | **AWS 個人専用クラウド**（認証付き DynamoDB + 独立 PWA 群）。OpenClaw パワーアップモード（Featherless AI）への送信可。GitHub 公開禁止 | 受理可 |
+| **`local`** | 外部クラウド（AWS・Featherless AI・Google・Muse メール等）へ一切出したくないデータ・完全ローカル推論用 | **ローカル環境のみ**（OpenClaw ローカル / LM Studio 等）。GitHub・AWS・外部クラウド送信禁止 | 拒否（保存禁止） |
+| **`credential`** | API キー・パスワード・秘密鍵・AWS トークン・VPN 詳細・実 LAN IP・機器型番等のクレデンシャル／接続秘匿情報 | **各常駐環境のネイティブ機構で個別管理（`agent-hub` 非管理）**。GitHub・AWS・Featherless AI・Muse メール・Google ドライブ等への保存・送信・エージェント間受け渡し禁止（オンデマンド実行時の自 VM 内参照のみ可） | 拒否（保存禁止） |
+
+### 2.2 ロール可視性（`role_scopes`：どのロールに見せて・渡してよいか）
+
+| 可視性区分 | 参照・受け渡しを許可するロール | 扱う内容の例 |
+| :--- | :--- | :--- |
+| **`shared`** | 全ロール共通（`coding` は隠すべきデータを持たないため **`shared` 扱い** とする） | 汎用方針、技術・開発メモ、横断目標、タスク移譲用に抽象化した要件 |
+| **`secretary`** | `secretary`（Meta Muse / OpenClaw ローカル）※`task`（Gemini Tasks）へはタスクに必要な範囲のみ可 | 日常の予定傾向、生活習慣、人間関係メモ、外部サービス連携の前提 |
+| **`uncensored`** | `uncensored`（OpenClaw ローカル〔LM Studio / Featherless AI〕）のみ。**他ロール・他エージェントへの持ち出し・移譲は一切禁止** | 創作の世界観・キャラ設定、表現制約緩和が必要な思考実験、極秘相談の文脈 |
+
+- **タスク移譲時の越境ルール**: 異なるロールへタスクを移譲する際は、**移譲先ロールに許可されていないスコープのデータは原則渡さず、必要な要件だけを抽象化（`shared` 相当）して渡す**。`task`（Gemini Tasks）へは `uncensored`（および `local` / `credential`）を厳格に禁止し、`shared`・`secretary` のうちタスクに必要な範囲のみ渡してよい。
 
 > [!WARNING]
 > **書き込み・送信前の必須確認**
-> 本リポジトリは設計・ルール・コード管理用のパブリックリポジトリとして維持するため、個人情報・クレデンシャル・VPN 設定詳細・機器型番・LAN 内 IP・`private_cloud` データを Git 追跡対象へ書き込んではならない。
-> また、クレデンシャルや接続秘匿情報は AWS DynamoDB・Featherless AI・Muse メール・Google スプレッドシート／ドライブ（Gemini Tasks キュー）へ送信せず、エージェント間のプロンプトや引数でも受け渡してはならない。
+> 本リポジトリは設計・ルール・コード管理用のパブリックリポジトリ（`public`）として維持するため、`private_cloud`・`local`・`credential` のデータを Git 追跡対象へ書き込んではならない。
+> また、`local`・`credential` の情報は AWS DynamoDB・Featherless AI・Muse メール・Google スプレッドシート／ドライブへ送信せず、`credential` はエージェント間のプロンプトや引数でも受け渡してはならない。
 
 ## 3. エージェント区分（常駐 / オンデマンド / 非同期定期）と 4ロール早見表
 
@@ -38,9 +52,10 @@
 タスクの移譲は **「その場で同期的に処理してもらう（同期ファースト）」** ことを基本とし、同期呼び出しできない境界（外部からの Meta Muse 宛て、および Gemini Tasks 宛て）のみ非同期手段（Muse メール／Google スプレッドシート＋ドライブキュー）を使用します。
 
 ### 4.1 移譲優先順位（ルーティング基準）
-1. **機密・プライバシー境界の確認（最優先）**
-   - クレデンシャル・接続秘匿情報は各常駐環境のネイティブ管理に委譲し、エージェント間で受け渡さない（オンデマンド実行時に実行先 VM 内のクレデンシャルを参照すること自体は可。ただし GitHub・AWS・Featherless AI・Muse メール・Google スプレッドシート／ドライブへの転記・送信は禁止）。
-   - 個人専用の共通メモリ・非公開プロジェクト・極秘相談（`private_cloud`）は **AWS クラウド正本**で管理する（GitHub 公開禁止・クレデンシャル以外は Featherless AI 送信可）。外部クラウド推論へ一切出したくない完全ローカル推論が必要な場合は **OpenClaw（ローカル / LM Studio）** で処理する。
+1. **データ分類（保存・公開境界 × ロール可視性）の確認（最優先）**
+   - `credential` は各常駐環境のネイティブ管理に委譲し、エージェント間で受け渡さない（オンデマンド実行時の自 VM 内参照のみ可）。
+   - `local`（外部クラウド推論へ一切出したくないデータ）は **OpenClaw（ローカル / LM Studio）** で処理する。
+   - 異なるロールへ移譲する際は §2.2 の越境ルールに従い、移譲先ロールに許可されないスコープのデータは渡さず `shared` 相当へ抽象化して渡す（`uncensored` は OpenClaw ローカル以外へ持ち出し禁止）。
 2. **コード実行・開発・ファイル/CLI 操作の要否（`coding`）**
    - 常駐エージェント（Meta Muse / OpenClaw）の VM 内で **Antigravity（CLI）** をオンデマンドで同期実行し、必要に応じて成果物を Git / AWS へ反映する（実行先 VM 上でセッション継続も可）。
 3. **無検閲・表現制約の緩和要否（`uncensored`）**
@@ -68,9 +83,9 @@
   - Artifact にも `role_scopes`（**必須**・うっかり `shared` 公開を防止）を適用し、Memory と同じ Authorizer でロール可視性を制御する。`agent-hub`（Public）には基盤と標準 PWA（`/apps/hub/` 等）のみを置き、`public` でも本リポジトリに公開しない個人ツールや非公開 PWA は個人用 Private リポジトリまたは Git なし（S3 正本）で管理し、AWS ログイン不要の **PWA バンドル API（`/agent/apps/{slug}/bundle`、`deployable_apps` 制御・JSON/ZIP 両対応、`infra/scripts/deploy_pwa_api.py`）** で個別デプロイする（CDK `BucketDeployment` は `prune: false`、予約 slug `hub` は API 変更禁止）。
   - 個別 PWA 汎用データ API としてブラウザ向け `/web/apps/{slug}/records` に加え、エージェント向け `/agent/apps/{slug}/records`（`allowed_apps` 制御）を提供する。
 - **Memory（ロール別可視性・ネイティブ委譲・履歴保護）**:
-  - `role_scopes`（`shared` / `secretary` / `coding` / `uncensored`。※`task` ロールは現行エージェントが AWS 非接続のため Artifact / Memory とも対象外）で可視性を分離し、許可外ロールのメモリは API 層で遮断する。
-  - **プロジェクト固有のコーディング記憶は Antigravity ネイティブの仕組みへ委譲** し、`agent-hub` の `coding` メモリにはプロジェクト横断の最小限の方針のみを置く。
+  - §2.2 の `role_scopes`（`shared` / `secretary` / `uncensored`。※`coding` は `shared` 扱い、`task` は AWS 非接続のため対象外）で可視性を分離し、許可外ロールのメモリは API 層で遮断する。
+  - **プロジェクト固有のコーディング記憶は Antigravity ネイティブの仕組みへ委譲** し、`agent-hub` のメモリにはプロジェクト横断の最小限の方針のみを置く。
   - REST API は `POST`（新規作成）と `PUT`（`expected_version` 指定更新）に分離し、更新時は `TransactWriteItems` で旧版を `VER#<6桁ゼロ埋め>`（**TTL 約 3 ヶ月〔90日〕** で自動整理）へ退避して管理画面 PWA から非破壊ロールバック可能とする。
 - **必須メタデータ（YAML frontmatter / DynamoDB 属性共通）**:
-  - `id`, `type` (`artifact` / `memory`), `title`, `author_agent`, `status`, `sensitivity` (`public` / `private_cloud`), `role_scopes`（必須）, `tier` (`memory` 任意), `version` (`memory` 推奨), `artifact_kind` (`artifact` 推奨), `app_slug` (`pwa` 時), `related_ids`, `tags`, `created_at`, `updated_at`
-- **転記禁止**: クレデンシャル・接続秘匿情報を GitHub・AWS・Featherless AI・Muse メール・Google スプレッドシート／ドライブへ転記・送信しない（エージェント間でも受け渡さない）。また `private_cloud` の内容を GitHub パブリックリポジトリへ転記しない。
+  - `id`, `type` (`artifact` / `memory`), `title`, `author_agent`, `status`, `sensitivity` (`public` / `private_cloud`), `role_scopes`（必須）, `tier` (`memory` 任意), `version` (`artifact` / `memory` 楽観ロック用・自動管理), `artifact_kind` (`artifact` 推奨), `app_slug` (`pwa` 時必須), `related_ids`, `tags`, `created_at`, `updated_at`
+- **転記禁止**: `credential`・`local` を GitHub・AWS・Featherless AI・Muse メール・Google スプレッドシート／ドライブへ転記・送信しない（`credential` はエージェント間でも受け渡さない）。また `private_cloud` の内容を GitHub パブリックリポジトリへ転記しない。

@@ -1,4 +1,8 @@
-# AWS 個人専用クラウド 実装プラン
+# AWS 個人専用クラウド 実装プラン（構築完了記録）
+
+> [!NOTE]
+> 本プランで対象とした AWS 個人専用クラウド基盤（Phase 1〜6）および後追い追加された **PWA バンドル API（`app_bundles.py` / `deployable_apps` / `deploy_pwa_api.py`）** は **実装・デプロイ済みで実運用中** です。
+> 最新の構成図・運用手順は [docs/infrastructure.md](./infrastructure.md)、API 仕様は [docs/api-spec.md](./api-spec.md) を正本として参照してください。
 
 本ドキュメントは、全体設計書（[docs/architecture.md](./architecture.md)）に基づき、AWS 個人専用クラウド基盤（**AWS CDK TypeScript + Lambda Python + API Gateway HTTP API + DynamoDB + S3 / CloudFront 独立 PWA + Cognito**）を段階的に実装・検証するための実行計画です。
 
@@ -39,6 +43,7 @@ Lambda は **Python 標準ライブラリ ＋ 組み込み `boto3` のみ**（�
   - `POST /web/memories/{id}/rollback`（非破壊ロールバック：`version + 1` で新版として復元）
 - `backend/src/handlers/artifacts.py`：`GET / POST / PUT`（`role_scopes` 必須指定でうっかり共有を防止）。
 - `backend/src/handlers/app_records.py`：`/web/apps/{slug}/records[/{key}]`・`/agent/apps/{slug}/records[/{key}]`（`allowed_apps` 検証）の `GET / PUT / DELETE`。
+- `backend/src/handlers/app_bundles.py`（後追い追加）：`/{channel}/apps/{slug}/bundle[/{file_path}]`（`deployable_apps` 検証・予約 `hub` 保護・JSON/ZIP 両対応・S3 同期＋CloudFront Invalidation）。
 - `backend/tests/`：`pytest`（＋モック）による単体テスト。
 
 ### 完了条件（検証ゲート）
@@ -98,8 +103,8 @@ Lambda は **Python 標準ライブラリ ＋ 組み込み `boto3` のみ**（�
 - **Service Worker（各 `sw.js`）**：アプリシェル（HTML/JS/CSS/アイコン）のみ Network-First とし、**認証済み API レスポンスは一切キャッシュしない**。
 
 ### 完了条件（検証ゲート）
-- [ ] 各 PWA が `index.html` + `app.js` 分離構成であり、インライン `<script>` を含まないこと。
-- [ ] `manifest.webmanifest` の `id`・`start_url`・`scope` が自身のサブパス（`/apps/hub/`）に閉じていること。
+- [x] 各 PWA が `index.html` + `app.js` 分離構成であり、インライン `<script>` を含まないこと。
+- [x] `manifest.webmanifest` の `id`・`start_url`・`scope` が自身のサブパス（`/apps/hub/`）に閉じていること。
 
 ---
 
@@ -123,12 +128,12 @@ Lambda は **Python 標準ライブラリ ＋ 組み込み `boto3` のみ**（�
 
 ### 実施内容
 - [x] [docs/architecture.md](./architecture.md)・[README.md](../README.md)・[AGENTS.md](../AGENTS.md) ほかの「構築予定」表記を実構成に合わせて更新し、実機確認済みの内容（Meta Muse の Bearer トークン連携、Antigravity CLI の非対話実行とセッション継続）を反映する（2026-12-11）。
-- [ ] デプロイ手順・トークンローテーション手順を追記する。
-- [ ] `git status` / `git diff` を確認し、個人情報・認証情報・AWS アカウント固有値が Git 追跡対象に混入していないことを最終確認する。
+- [x] インフラ構成図・デプロイ手順・トークンローテーション手順（[docs/infrastructure.md](./infrastructure.md)）および全エンドポイントの API 仕様書（[docs/api-spec.md](./api-spec.md)）を整備する（2026-12-14）。
+- [x] `git status` / `git diff` を確認し、個人情報・認証情報・AWS アカウント固有値が Git 追跡対象に混入していないことを最終確認する。
 
 ### 完了条件（検証ゲート）
-- [ ] 実構成とドキュメントの齟齬がないこと。
-- [ ] 秘密鍵や認証情報等の機密ファイルがステージ対象に含まれていないこと。
+- [x] 実構成とドキュメントの齟齬がないこと（Memory 詳細仕様のみ継続検討中）。
+- [x] 秘密鍵や認証情報等の機密ファイルがステージ対象に含まれていないこと。
 
 ---
 

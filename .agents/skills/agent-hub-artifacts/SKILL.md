@@ -18,17 +18,17 @@ description: >-
 
 - **リポジトリの場所**: 環境変数 `AGENT_HUB_DIR` のパスを参照する（未設定の場合はワークスペース内の `agent-hub` ディレクトリを使用。見つからない場合はユーザーへ clone 先を確認する）。
 - **実行前に読むドキュメント**:
-  1. `${AGENT_HUB_DIR}/AGENTS.md` — 機密 2 層（`public` / `private_cloud`）・クレデンシャル非管理ガードレール・必須メタデータ
+  1. `${AGENT_HUB_DIR}/AGENTS.md` — データ分類（保存・公開境界 4 区分 × ロール可視性 3 区分）・必須メタデータ
   2. `${AGENT_HUB_DIR}/docs/artifacts.md` — 「1 Artifact = 1 独立 PWA」の設計、厳格 CSP 要件、ソース管理の 3 パターン、メタデータ仕様
-  3. `${AGENT_HUB_DIR}/docs/api-patterns.md` — Artifact CRUD（`/agent/artifacts`）、汎用データ API（`/agent/apps/{slug}/records`）、PWA バンドル API（`/agent/apps/{slug}/bundle`）の具体的な呼び出し例
+  3. `${AGENT_HUB_DIR}/docs/api-spec.md` / `${AGENT_HUB_DIR}/docs/api-patterns.md` — Artifact CRUD（`/agent/artifacts`）、汎用データ API（`/agent/apps/{slug}/records`）、PWA バンドル API（`/agent/apps/{slug}/bundle`）の仕様と呼び出し例
 
 ## 2. 最小限のガードレール
 
-1. **機密・クレデンシャル保護**:
-   - クレデンシャル・接続秘匿情報（API キー・パスワード・秘密鍵・VPN/LAN 詳細等）は、GitHub・AWS DynamoDB・PWA の HTML/JS・エージェント間通信に絶対に含めない。
+1. **保存・公開境界（4 区分）の遵守**:
+   - `credential`（API キー・パスワード・秘密鍵・VPN/LAN 詳細等）および `local`（外部クラウド送信禁止データ）は、GitHub・AWS DynamoDB・PWA の HTML/JS・エージェント間通信に絶対に含めない。
    - `private_cloud` なデータや非公開 PWA ソースはパブリックリポジトリ（`agent-hub`）へ書き込まない。
 2. **ロール可視性（`role_scopes`）と権限境界**:
-   - Artifact 登録時は必ず `role_scopes`（`shared` / `secretary` / `coding` / `uncensored`）を明示指定する。
+   - Artifact 登録時は必ず `role_scopes`（`shared` / `secretary` / `uncensored`。※`coding` は `shared` 扱い）を明示指定する。
    - `/agent/apps/{slug}/records` は `allowed_apps`、`/agent/apps/{slug}/bundle` は `deployable_apps` の範囲内のみ操作する（予約 slug `hub` は API 変更禁止）。
 3. **独立 PWA の必須要件**:
    - 対象は Android / PC Chrome 等（**iOS 対象外**）。
