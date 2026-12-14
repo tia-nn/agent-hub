@@ -141,7 +141,7 @@ def _validate_bundle_path(raw_path: Any) -> str:
     return raw_path
 
 
-def _guess_content_type(file_path: str) -> str:
+def guess_content_type(file_path: str) -> str:
     """拡張子ホワイトリストに基づきサーバー側で安全な Content-Type を決定する。"""
     ext = PurePosixPath(file_path).suffix.lower()
     if ext in _EXPLICIT_CONTENT_TYPES:
@@ -150,7 +150,12 @@ def _guess_content_type(file_path: str) -> str:
     return guessed or "application/octet-stream"
 
 
-def _parse_json_bundle(event: dict[str, Any]) -> list[BundleFile]:
+def parse_json_bundle(
+    event: dict[str, Any],
+    validate_path_fn: Callable[[Any], str] = _validate_bundle_path,
+    max_files: int = MAX_BUNDLE_FILES,
+    max_total_bytes: int = MAX_BUNDLE_TOTAL_BYTES,
+) -> list[BundleFile]:
     """JSON 形式のバンドル定義を解析・検証してファイル一覧を返す。"""
     try:
         body = parse_json_body(event)
@@ -161,20 +166,24 @@ def _parse_json_bundle(event: dict[str, Any]) -> list[BundleFile]:
     if not isinstance(files_obj, dict) or not files_obj:
         raise ValidationError("files は 1 件以上のファイル定義を含むオブジェクトで指定してください")
 
-    if len(files_obj) > MAX_BUNDLE_FILES:
+    if len(files_obj) > max_files:
         raise ValidationError(
-            f"ファイル数が上限（{MAX_BUNDLE_FILES} 件）を超えています"
+            f"ファイル数が上限（{max_files} 件）を超えています"
         )
 
     parsed_files: list[BundleFile] = []
+    seen_paths: set[str] = set()
     total_bytes = 0
 
     for raw_path, spec in files_obj.items():
-        clean_path = _validate_bundle_path(raw_path)
+        clean_path = validate_path_fn(raw_path)
+        if clean_path in seen_paths:
+            raise ValidationError(f"正規化後のファイルパスが重複しています: {clean_path}")
+        seen_paths.add(clean_path)
 
         if isinstance(spec, str):
             data = spec.encode("utf-8")
-            content_type = _guess_content_type(clean_path)
+            content_type = guess_content_type(clean_path)
         elif isinstance(spec, dict):
             content = spec.get("content")
             if not isinstance(content, str):
@@ -193,16 +202,16 @@ def _parse_json_bundle(event: dict[str, Any]) -> list[BundleFile]:
                 raise ValidationError(
                     f"ファイル '{clean_path}' の encoding は 'utf-8' または 'base64' を指定してください"
                 )
-            content_type = _guess_content_type(clean_path)
+            content_type = guess_content_type(clean_path)
         else:
             raise ValidationError(
                 f"ファイル '{clean_path}' の定義は文字列またはオブジェクトで指定してください"
             )
 
         total_bytes += len(data)
-        if total_bytes > MAX_BUNDLE_TOTAL_BYTES:
+        if total_bytes > max_total_bytes:
             raise ValidationError(
-                f"バンドルの合計サイズが上限（{MAX_BUNDLE_TOTAL_BYTES} bytes）を超えています"
+                f"バンドルの合計サイズが上限（{max_total_bytes} bytes）を超えています"
             )
 
         parsed_files.append(
@@ -230,12 +239,17 @@ def _extract_raw_bytes(event: dict[str, Any]) -> bytes:
     return raw_body.encode("latin-1")
 
 
-def _parse_zip_bundle(event: dict[str, Any]) -> list[BundleFile]:
+def parse_zip_bundle(
+    event: dict[str, Any],
+    validate_path_fn: Callable[[Any], str] = _validate_bundle_path,
+    max_files: int = MAX_BUNDLE_FILES,
+    max_total_bytes: int = MAX_BUNDLE_TOTAL_BYTES,
+) -> list[BundleFile]:
     """ZIP 形式のバンドルを展開・検証してファイル一覧を返す（ZIP 爆弾対策込み）。"""
     raw_bytes = _extract_raw_bytes(event)
-    if len(raw_bytes) > MAX_BUNDLE_TOTAL_BYTES:
+    if len(raw_bytes) > max_total_bytes:
         raise ValidationError(
-            f"ZIP ペイロードサイズが上限（{MAX_BUNDLE_TOTAL_BYTES} bytes）を超えています"
+            f"ZIP ペイロードサイズが上限（{max_total_bytes} bytes）を超えています"
         )
 
     try:
@@ -251,23 +265,23 @@ def _parse_zip_bundle(event: dict[str, Any]) -> list[BundleFile]:
         for info in zf.infolist():
             if info.is_dir():
                 continue
-            clean_path = _validate_bundle_path(info.filename)
+            clean_path = validate_path_fn(info.filename)
             if clean_path in seen_paths:
                 raise ValidationError(f"ZIP 内に重複パスが存在します: {clean_path}")
             seen_paths.add(clean_path)
 
-            if len(seen_paths) > MAX_BUNDLE_FILES:
+            if len(seen_paths) > max_files:
                 raise ValidationError(
-                    f"ファイル数が上限（{MAX_BUNDLE_FILES} 件）を超えています"
+                    f"ファイル数が上限（{max_files} 件）を超えています"
                 )
 
             # 展開前に宣言サイズでも上限チェックし、さらに読み込み時もチャンク上限を強制する
-            remaining = MAX_BUNDLE_TOTAL_BYTES - total_bytes
+            remaining = max_total_bytes - total_bytes
             with zf.open(info, "r") as member:
                 data = member.read(remaining + 1)
             if len(data) > remaining:
                 raise ValidationError(
-                    f"ZIP 展開後の合計サイズが上限（{MAX_BUNDLE_TOTAL_BYTES} bytes）を超えています"
+                    f"ZIP 展開後の合計サイズが上限（{max_total_bytes} bytes）を超えています"
                 )
             total_bytes += len(data)
 
@@ -275,7 +289,7 @@ def _parse_zip_bundle(event: dict[str, Any]) -> list[BundleFile]:
                 BundleFile(
                     path=clean_path,
                     data=data,
-                    content_type=_guess_content_type(clean_path),
+                    content_type=guess_content_type(clean_path),
                 )
             )
 
@@ -285,7 +299,7 @@ def _parse_zip_bundle(event: dict[str, Any]) -> list[BundleFile]:
     return parsed_files
 
 
-def _list_existing_objects(s3_client: Any, bucket: str, prefix: str) -> list[dict[str, Any]]:
+def list_existing_objects(s3_client: Any, bucket: str, prefix: str) -> list[dict[str, Any]]:
     """指定プレフィックス配下の S3 オブジェクトメタデータ一覧をページネーション取得する。"""
     objects: list[dict[str, Any]] = []
     token: str | None = None
@@ -304,28 +318,29 @@ def _list_existing_objects(s3_client: Any, bucket: str, prefix: str) -> list[dic
     return objects
 
 
-def _invalidate_app_cache(
+def invalidate_cache_path(
     cf_client: Any,
     distribution_id: str | None,
-    slug: str,
+    path_pattern: str,
+    caller_prefix: str,
     now_fn: Callable[[], int] | None,
 ) -> str | None:
-    """対象アプリの CloudFront キャッシュを無効化する（distribution_id 未設定時はスキップ）。"""
+    """指定パスパターンの CloudFront キャッシュを無効化する（distribution_id 未設定時はスキップ）。"""
     if not distribution_id:
         return None
     ts = (now_fn or (lambda: int(time.time())))()
-    caller_ref = f"agent-hub-{slug}-{ts}-{time.monotonic_ns()}"
+    caller_ref = f"agent-hub-{caller_prefix}-{ts}-{time.monotonic_ns()}"
     res = cf_client.create_invalidation(
         DistributionId=distribution_id,
         InvalidationBatch={
-            "Paths": {"Quantity": 1, "Items": [f"/apps/{slug}/*"]},
+            "Paths": {"Quantity": 1, "Items": [path_pattern]},
             "CallerReference": caller_ref,
         },
     )
     return res.get("Invalidation", {}).get("Id")
 
 
-def _encode_file_content(file_path: str, raw_bytes: bytes) -> tuple[str, str]:
+def encode_file_content(file_path: str, raw_bytes: bytes) -> tuple[str, str]:
     """テキスト系ファイルは UTF-8、バイナリは base64 でエンコードして返す。"""
     ext = PurePosixPath(file_path).suffix.lower()
     if ext in _TEXT_EXTENSIONS:
@@ -336,7 +351,7 @@ def _encode_file_content(file_path: str, raw_bytes: bytes) -> tuple[str, str]:
     return base64.b64encode(raw_bytes).decode("ascii"), "base64"
 
 
-def _resolve_infra_config(
+def resolve_infra_config(
     web_bucket: str | None,
     distribution_id: str | None,
 ) -> tuple[str, str | None]:
@@ -344,6 +359,11 @@ def _resolve_infra_config(
     bucket = web_bucket or os.environ.get("WEB_BUCKET_NAME", "")
     dist = distribution_id if distribution_id is not None else os.environ.get("DISTRIBUTION_ID", "")
     return bucket, (dist or None)
+
+
+def get_header(event: dict[str, Any], name: str) -> str:
+    """HTTP ヘッダーを大文字小文字非依存で取得する。"""
+    return _get_header(event, name)
 
 
 def deploy_bundle(
@@ -369,7 +389,7 @@ def deploy_bundle(
             403, "FORBIDDEN", f"アプリ '{slug}' のデプロイ権限がありません"
         )
 
-    bucket, dist_id = _resolve_infra_config(web_bucket, distribution_id)
+    bucket, dist_id = resolve_infra_config(web_bucket, distribution_id)
     if not bucket:
         return error_response(
             500, "CONFIG_ERROR", "WEB_BUCKET_NAME が設定されていません"
@@ -377,9 +397,9 @@ def deploy_bundle(
 
     content_type_header = _get_header(event, "content-type").split(";", 1)[0].strip().lower()
     if content_type_header in ("application/zip", "application/octet-stream"):
-        files = _parse_zip_bundle(event)
+        files = parse_zip_bundle(event)
     elif content_type_header in ("", "application/json"):
-        files = _parse_json_bundle(event)
+        files = parse_json_bundle(event)
     else:
         raise ValidationError(
             "Content-Type は application/json または application/zip を指定してください"
@@ -390,7 +410,7 @@ def deploy_bundle(
         raise ValidationError("PWA バンドルにはルート直下の 'index.html' が必須です")
 
     prefix = f"apps/{slug}/"
-    existing_objects = _list_existing_objects(s3_client, bucket, prefix)
+    existing_objects = list_existing_objects(s3_client, bucket, prefix)
     existing_keys = {obj["Key"] for obj in existing_objects if "Key" in obj}
 
     uploaded_paths: list[str] = []
@@ -416,7 +436,9 @@ def deploy_bundle(
         s3_client.delete_object(Bucket=bucket, Key=key)
         deleted_paths.append(key.removeprefix(prefix))
 
-    invalidation_id = _invalidate_app_cache(cf_client, dist_id, slug, now_fn)
+    invalidation_id = invalidate_cache_path(
+        cf_client, dist_id, f"/apps/{slug}/*", slug, now_fn
+    )
 
     return json_response(
         200,
@@ -445,14 +467,14 @@ def get_bundle(
             403, "FORBIDDEN", f"アプリ '{slug}' のバンドル参照権限がありません"
         )
 
-    bucket, _ = _resolve_infra_config(web_bucket, None)
+    bucket, _ = resolve_infra_config(web_bucket, None)
     if not bucket:
         return error_response(
             500, "CONFIG_ERROR", "WEB_BUCKET_NAME が設定されていません"
         )
 
     prefix = f"apps/{slug}/"
-    objects = _list_existing_objects(s3_client, bucket, prefix)
+    objects = list_existing_objects(s3_client, bucket, prefix)
     if not objects:
         return error_response(
             404, "NOT_FOUND", f"アプリ '{slug}' のバンドルは見つかりません"
@@ -493,7 +515,7 @@ def get_bundle(
                     "PAYLOAD_TOO_LARGE",
                     "バンドル合計サイズが上限を超えるため個別ファイル取得を使用してください",
                 )
-            content, encoding = _encode_file_content(rel_path, raw)
+            content, encoding = encode_file_content(rel_path, raw)
             total_content_chars += len(content)
             if total_content_chars > MAX_RESPONSE_CONTENT_CHARS:
                 return error_response(
@@ -501,7 +523,7 @@ def get_bundle(
                     "PAYLOAD_TOO_LARGE",
                     "バンドル合計サイズが上限を超えるため個別ファイル取得を使用してください",
                 )
-            entry["content_type"] = res.get("ContentType", _guess_content_type(rel_path))
+            entry["content_type"] = res.get("ContentType", guess_content_type(rel_path))
             entry["encoding"] = encoding
             entry["content"] = content
 
@@ -532,7 +554,7 @@ def get_bundle_file(
         )
 
     clean_path = _validate_bundle_path(file_path)
-    bucket, _ = _resolve_infra_config(web_bucket, None)
+    bucket, _ = resolve_infra_config(web_bucket, None)
     if not bucket:
         return error_response(
             500, "CONFIG_ERROR", "WEB_BUCKET_NAME が設定されていません"
@@ -562,7 +584,7 @@ def get_bundle_file(
             "PAYLOAD_TOO_LARGE",
             f"ファイル '{clean_path}' のサイズが上限を超えています",
         )
-    content, encoding = _encode_file_content(clean_path, raw)
+    content, encoding = encode_file_content(clean_path, raw)
     if len(content) > MAX_RESPONSE_CONTENT_CHARS:
         return error_response(
             413,
@@ -575,7 +597,7 @@ def get_bundle_file(
             "app_slug": slug,
             "path": clean_path,
             "size": len(raw),
-            "content_type": res.get("ContentType", _guess_content_type(clean_path)),
+            "content_type": res.get("ContentType", guess_content_type(clean_path)),
             "encoding": encoding,
             "content": content,
         },
@@ -604,14 +626,14 @@ def delete_bundle(
             403, "FORBIDDEN", f"アプリ '{slug}' の削除権限がありません"
         )
 
-    bucket, dist_id = _resolve_infra_config(web_bucket, distribution_id)
+    bucket, dist_id = resolve_infra_config(web_bucket, distribution_id)
     if not bucket:
         return error_response(
             500, "CONFIG_ERROR", "WEB_BUCKET_NAME が設定されていません"
         )
 
     prefix = f"apps/{slug}/"
-    objects = _list_existing_objects(s3_client, bucket, prefix)
+    objects = list_existing_objects(s3_client, bucket, prefix)
     if not objects:
         return error_response(
             404, "NOT_FOUND", f"アプリ '{slug}' のバンドルは見つかりません"
@@ -623,7 +645,9 @@ def delete_bundle(
         s3_client.delete_object(Bucket=bucket, Key=key)
         deleted_paths.append(key.removeprefix(prefix))
 
-    invalidation_id = _invalidate_app_cache(cf_client, dist_id, slug, now_fn)
+    invalidation_id = invalidate_cache_path(
+        cf_client, dist_id, f"/apps/{slug}/*", slug, now_fn
+    )
 
     return json_response(
         200,

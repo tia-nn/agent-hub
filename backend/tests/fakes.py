@@ -57,6 +57,16 @@ class InMemoryDynamoDBClient:
             return existing.get("version") == expected_attr
         if condition == "attribute_exists(PK) AND attribute_not_exists(version)":
             return existing is not None and "version" not in existing
+        if (
+            condition
+            == "attribute_exists(PK) AND (artifact_kind = :doc OR attribute_not_exists(artifact_kind))"
+        ):
+            if existing is None:
+                return False
+            return (
+                "artifact_kind" not in existing
+                or existing.get("artifact_kind") == values.get(":doc")
+            )
         if condition.startswith("attribute_exists(PK) AND ") and " = " in condition:
             if existing is None:
                 return False
@@ -107,6 +117,60 @@ class InMemoryDynamoDBClient:
         if not self._check_condition(existing, ConditionExpression, ExpressionAttributeValues):
             raise FakeClientError("ConditionalCheckFailedException")
         table.pop((pk, sk), None)
+        return {}
+
+    def update_item(
+        self,
+        TableName: str,
+        Key: dict[str, Any],
+        UpdateExpression: str,
+        ConditionExpression: str | None = None,
+        ExpressionAttributeNames: dict[str, str] | None = None,
+        ExpressionAttributeValues: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """SET / REMOVE を含む基本的な UpdateExpression をインメモリで再現する。"""
+        table = self._table(TableName)
+        pk = Key["PK"]["S"]
+        sk = Key["SK"]["S"]
+        existing = table.get((pk, sk))
+        if not self._check_condition(
+            existing, ConditionExpression, ExpressionAttributeValues, ExpressionAttributeNames
+        ):
+            raise FakeClientError("ConditionalCheckFailedException")
+        if existing is None:
+            existing = {"PK": copy.deepcopy(Key["PK"]), "SK": copy.deepcopy(Key["SK"])}
+            table[(pk, sk)] = existing
+
+        names = ExpressionAttributeNames or {}
+        values = ExpressionAttributeValues or {}
+        expr = UpdateExpression.strip()
+
+        # SET 句と REMOVE 句を順に分離して適用する
+        clauses: list[tuple[str, str]] = []
+        tokens = expr.split()
+        current_op: str | None = None
+        current_buf: list[str] = []
+        for tok in tokens:
+            if tok in ("SET", "REMOVE"):
+                if current_op is not None:
+                    clauses.append((current_op, " ".join(current_buf)))
+                current_op = tok
+                current_buf = []
+            else:
+                current_buf.append(tok)
+        if current_op is not None:
+            clauses.append((current_op, " ".join(current_buf)))
+
+        for op, body in clauses:
+            if op == "SET":
+                for assign in body.split(","):
+                    lhs, rhs = [p.strip() for p in assign.split("=", 1)]
+                    attr = names.get(lhs, lhs)
+                    existing[attr] = copy.deepcopy(values[rhs])
+            elif op == "REMOVE":
+                for raw_attr in body.split(","):
+                    attr = names.get(raw_attr.strip(), raw_attr.strip())
+                    existing.pop(attr, None)
         return {}
 
     def transact_write_items(self, TransactItems: list[dict[str, Any]]) -> dict[str, Any]:

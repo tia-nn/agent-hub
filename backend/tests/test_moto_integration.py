@@ -548,6 +548,106 @@ class MotoIntegrationTests(unittest.TestCase):
             json.loads(auth_res["context"]["deployable_apps"]), ["habit-log"]
         )
 
+    def test_doc_bundles_with_real_ddb_and_s3(self) -> None:
+        ddb = boto3.client("dynamodb", **_AWS_KWARGS)
+        _create_table(ddb)
+        s3 = boto3.client("s3", **_AWS_KWARGS)
+        cf = InMemoryCloudFrontClient()
+        bucket = "agent-hub-moto-doc-web"
+        s3.create_bucket(
+            Bucket=bucket,
+            CreateBucketConfiguration={"LocationConstraint": "ap-northeast-1"},
+        )
+
+        # 1. doc Artifact を作成
+        code_create, _ = self._call_app(
+            ddb,
+            make_web_event(
+                "POST",
+                "/web/artifacts",
+                {
+                    "id": "art-moto-doc-001",
+                    "title": "Moto 設計書セット",
+                    "author_agent": "antigravity",
+                    "role_scopes": ["shared"],
+                    "artifact_kind": "doc",
+                    "body_md": "# 概要",
+                },
+            ),
+        )
+        self.assertEqual(code_create, 201)
+
+        # 2. doc バンドルを S3 へデプロイ（実 DynamoDB update_item + 実 S3 put_object）
+        res_put = app.lambda_handler(
+            make_agent_event(
+                "PUT",
+                "/agent/artifacts/art-moto-doc-001/bundle",
+                body={
+                    "files": {
+                        "README.md": "# はじめに\n\n![図](./img/a.png)",
+                        "設計/詳細.md": "# 詳細",
+                        "img/a.png": {
+                            "content": "iVBORw0KGgo=",
+                            "encoding": "base64",
+                        },
+                    }
+                },
+                allowed_roles=["shared"],
+            ),
+            None,
+            ddb_client=ddb,
+            table_name=_TABLE_NAME,
+            s3_client=s3,
+            cf_client=cf,
+            web_bucket=bucket,
+            distribution_id="EMOTO123",
+            now_fn=self._tick,
+        )
+        self.assertEqual(res_put["statusCode"], 200, res_put["body"])
+
+        obj = s3.get_object(Bucket=bucket, Key="apps/_docs/art-moto-doc-001/README.md")
+        self.assertEqual(obj["ContentType"], "text/markdown; charset=utf-8")
+        self.assertEqual(obj["CacheControl"], "no-cache")
+
+        # 3. 単体 GET で bundle_files が返り、一覧 GET では bundle_file_count のみ返る
+        code_get, body_get = self._call_app(
+            ddb, make_web_event("GET", "/web/artifacts/art-moto-doc-001")
+        )
+        self.assertEqual(code_get, 200)
+        self.assertEqual(body_get["item"]["bundle_file_count"], 3)
+        self.assertEqual(len(body_get["item"]["bundle_files"]), 3)
+
+        code_list, body_list = self._call_app(
+            ddb, make_web_event("GET", "/web/artifacts")
+        )
+        self.assertEqual(code_list, 200)
+        self.assertEqual(body_list["items"][0]["bundle_file_count"], 3)
+        self.assertNotIn("bundle_files", body_list["items"][0])
+
+        # 4. バンドル削除で S3 オブジェクトと META 属性が消える
+        res_del = app.lambda_handler(
+            make_agent_event(
+                "DELETE",
+                "/agent/artifacts/art-moto-doc-001/bundle",
+                allowed_roles=["shared"],
+            ),
+            None,
+            ddb_client=ddb,
+            table_name=_TABLE_NAME,
+            s3_client=s3,
+            cf_client=cf,
+            web_bucket=bucket,
+            distribution_id="EMOTO123",
+            now_fn=self._tick,
+        )
+        self.assertEqual(res_del["statusCode"], 200)
+        code_after, body_after = self._call_app(
+            ddb, make_web_event("GET", "/web/artifacts/art-moto-doc-001")
+        )
+        self.assertEqual(code_after, 200)
+        self.assertNotIn("bundle_files", body_after["item"])
+        self.assertNotIn("bundle_file_count", body_after["item"])
+
 
 if __name__ == "__main__":
     unittest.main()

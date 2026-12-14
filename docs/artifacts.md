@@ -13,7 +13,7 @@ Artifact は、エージェントや人間が作成する **調査結果・設�
 | `artifact_kind` | 役割・内容 | 配信・閲覧方法 | 必須・特徴的な属性 |
 | :--- | :--- | :--- | :--- |
 | **`pwa`** | **1 Artifact = 1 軽量独立 PWA**。アプリ単位でホーム画面・デスクトップへ独立インストール可能（Android / PC Chrome 等向け、**iOS 対象外**） | CloudFront + S3 の `/apps/<app_slug>/` で配信。管理画面 `/apps/hub/` の Artifacts タブからもランチャー起動可能 | `app_slug` 必須（小文字英数字とハイフン 1〜64 文字） |
-| **`doc`** | 調査結果・設計メモ・手順書などの Markdown 成果物 | AWS DynamoDB（`body_md`）に保存し、管理画面 `/apps/hub/` で `DOMPurify` 経由で閲覧（公開可能な汎用資料のみ GitHub `artifacts/` にも配置可） | `body_md`（UTF-8 最大 300KB） |
+| **`doc`** | 調査結果・設計メモ・手順書などの Markdown 成果物（単一 Markdown または複数 `.md`＋画像バンドル） | 単一 Markdown は DynamoDB（`body_md`）、複数ファイル一式は S3（`/apps/_docs/<id>/`、CloudFront Signed Cookies 保護）に保存し、管理画面 `/apps/hub/` で閲覧 | `body_md`（UTF-8 最大 300KB）、複数ファイル時は `bundle_files` / `bundle_file_count`（自動管理） |
 
 ---
 
@@ -159,7 +159,9 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 | `app_slug` | `pwa` 時必須 | 小文字英数字とハイフン 1〜64 文字（例：`hub`, `my-tool`） |
 | `related_ids` | 任意 | 関連 Artifact / Memory ID の文字列配列 |
 | `tags` | 任意 | タグ文字列配列（重複自動除去） |
-| `body_md` | 任意 | Markdown 本文（UTF-8 最大 **300KB**） |
+| `body_md` | 任意 | Markdown 本文（UTF-8 最大 **300KB**）。複数ファイルバンドル併用時は概要として表示 |
+| `bundle_files` | 自動付与 | doc バンドル登録時のファイル一覧メタデータ（`[{path, size, content_type}]`）。一覧 API では省略 |
+| `bundle_file_count` | 自動付与 | doc バンドル登録時のファイル総数（一覧 API にも返却） |
 | `version` | 自動付与 | 楽観ロック用整数（作成時 1、更新ごとに +1。導入前に作成された Artifact は属性なしで、1 とみなす） |
 | `created_at` / `updated_at` | 自動付与 | UTC ISO 8601 形式（`YYYY-MM-DDTHH:MM:SSZ`） |
 
@@ -174,6 +176,32 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 **ロール権限の判定ルール**（[backend/src/common/auth_context.py](../backend/src/common/auth_context.py)）：
 - **読込（`can_read_roles`）**: アイテムの `role_scopes` とトークンの `allowed_roles` に 1 つ以上重なりがあれば許可。
 - **書込（`can_write_roles`）**: アイテムの `role_scopes` すべてが `allowed_roles` に包含されている場合のみ許可（他ロールへの権限昇格・漏洩を防止）。
+
+### 6.4 doc Artifact 専用バンドル（複数 Markdown + 画像）（実装：[backend/src/handlers/doc_bundles.py](../backend/src/handlers/doc_bundles.py)）
+
+設計書一式のようなまとまった複数の `.md` ファイルと画像（`.png` / `.jpg` / `.jpeg` / `.webp` / `.gif` / `.svg`）を、1 つの `doc` Artifact に紐づけて S3（`apps/_docs/<id>/`）へ保存・閲覧できます。
+
+- **認証・認可**:
+  - 配信（ブラウザ閲覧）は CloudFront の `/apps/*` Signed Cookies 保護がそのまま効きます（CDK 変更不要）。
+  - API 操作（`PUT` / `POST` / `GET` / `DELETE /{channel}/artifacts/{id}/bundle` および `GET .../bundle/{path}`）は、親 Artifact の **`role_scopes`** で認可します（`deployable_apps` 承認は不要）。`_docs` は PWA `slug` 規約外のため、既存の `/apps/{slug}/bundle` からはアクセスできません。
+- **制約**:
+  - 対象は `artifact_kind == "doc"` の Artifact のみ（ID に `..` は不可）。
+  - 最低 1 件の `.md` ファイルが必須。パスは Unicode NFC 正規化、256 文字以内、ドット始まり・`..` 禁止、日本語パス可。
+  - 最大 **100 ファイル**、展開後合計 **4MiB（4,194,304 bytes）**。JSON / ZIP 両対応。
+- **hub での閲覧**:
+  - 目次ツリーから `.md` を切り替えて閲覧でき、YAML frontmatter は折りたたまれます。
+  - Markdown 内の相対パス画像は `/apps/_docs/<id>/...` へ解決され Signed Cookies 付きで描画されます。相対リンクは同一 Artifact 内のファイル遷移（ディレクトリリンクは `README.md` / `index.md` 優先）、外部リンクは新しいタブで開きます。
+  - 編集画面から概要（`body_md`）等を保存しても `bundle_files` は保持されます。
+- **CLI ヘルパー（AWS ログイン不要）**:
+  ```bash
+  # 既存 doc Artifact へ .md + 画像を ZIP デプロイ
+  ./infra/scripts/deploy_doc_bundle.py <artifact-id> <source-dir>
+  # 親 doc Artifact を新規作成してからデプロイ
+  ./infra/scripts/deploy_doc_bundle.py <artifact-id> <source-dir> --create --title "設計書一式" --role shared
+  # 一覧確認 / 削除
+  ./infra/scripts/deploy_doc_bundle.py <artifact-id> --list [--include-content]
+  ./infra/scripts/deploy_doc_bundle.py <artifact-id> --delete
+  ```
 
 ---
 

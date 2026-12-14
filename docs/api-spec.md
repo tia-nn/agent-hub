@@ -109,35 +109,35 @@
 
 ## 4. エンドポイント一覧
 
-| カテゴリ            | メソッド           | パス                                     | チャネル            | 概要                                |
-| :-------------- | :------------- | :------------------------------------- | :-------------- | :-------------------------------- |
-| **ブラウザ認証セッション** | `POST`         | `/web/auth/session`                    | `web` のみ        | `/apps/*` 用 CloudFront Signed Cookies 発行（`Set-Cookie` 3種） |
-|                 | `DELETE`       | `/web/auth/session`                    | `web` のみ        | `/apps/*` 用 CloudFront Signed Cookies 即時失効（`Max-Age=0`） |
-| **Artifacts**   | `GET`          | `/{ch}/artifacts`                      | `web` / `agent` | Artifact 一覧取得（ページング、`body_md` 省略） |
-|                 | `POST`         | `/{ch}/artifacts`                      | `web` / `agent` | Artifact 新規作成（`version=1`）        |
-|                 | `GET`          | `/{ch}/artifacts/{id}`                 | `web` / `agent` | Artifact 単体取得（`body_md` 含む）       |
-|                 | `PUT`          | `/{ch}/artifacts/{id}`                 | `web` / `agent` | Artifact 楽観ロック更新（部分更新）            |
-| **PWA バンドル**    | `PUT` / `POST` | `/{ch}/apps/{slug}/bundle`             | `web` / `agent` | PWA バンドル一括同期デプロイ（JSON / ZIP）      |
-|                 | `GET`          | `/{ch}/apps/{slug}/bundle`             | `web` / `agent` | デプロイ済みファイル一覧取得（任意で中身込み）           |
-|                 | `GET`          | `/{ch}/apps/{slug}/bundle/{file_path}` | `web` / `agent` | デプロイ済み単一ファイル取得                    |
-|                 | `DELETE`       | `/{ch}/apps/{slug}/bundle`             | `web` / `agent` | デプロイ済みバンドル全削除                     |
-| **App Records** | `GET`          | `/{ch}/apps/{slug}/records`            | `web` / `agent` | アプリ汎用レコード全件取得                     |
-|                 | `GET`          | `/{ch}/apps/{slug}/records/{key}`      | `web` / `agent` | アプリ汎用レコード単体取得                     |
-|                 | `PUT`          | `/{ch}/apps/{slug}/records/{key}`      | `web` / `agent` | アプリ汎用レコード作成・上書き保存                 |
-|                 | `DELETE`       | `/{ch}/apps/{slug}/records/{key}`      | `web` / `agent` | アプリ汎用レコード削除                       |
-| **Memories**    | `GET`          | `/{ch}/memories`                       | `web` / `agent` | Memory 一覧取得（ページング、`body_md` 省略）   |
-|                 | `POST`         | `/{ch}/memories`                       | `web` / `agent` | Memory 新規作成（`version=1`）          |
-|                 | `GET`          | `/{ch}/memories/{id}`                  | `web` / `agent` | Memory 単体取得（`body_md` 含む）         |
-|                 | `PUT`          | `/{ch}/memories/{id}`                  | `web` / `agent` | Memory 楽観ロック更新（旧版を `VER#` 退避）     |
-|                 | `GET`          | `/web/memories/{id}/versions`          | **`web` のみ**    | 退避済み更新履歴一覧取得（降順）                  |
-|                 | `POST`         | `/web/memories/{id}/rollback`          | **`web` のみ**    | 指定バージョンからの非破壊ロールバック               |
-| **権限リクエスト**  | `POST`         | `/agent/permission-requests`           | **`agent` のみ**  | 新規アプリ権限（`allowed_apps` / `deployable_apps`）要求 |
-|                 | `GET`          | `/{ch}/permission-requests`            | `web` / `agent` | 権限リクエスト一覧取得（`agent` は自リクエストのみ）   |
-|                 | `GET`          | `/{ch}/permission-requests/{id}`       | `web` / `agent` | 権限リクエスト単体取得（`agent` は自リクエストのみ）   |
-|                 | `POST`         | `/web/permission-requests/{id}/approve`| **`web` のみ**    | 権限リクエスト承認・SSM パラメータ更新           |
-|                 | `POST`         | `/web/permission-requests/{id}/reject` | **`web` のみ**    | 権限リクエスト却下（SSM 未変更）              |
-| **エージェント権限** | `GET`          | `/web/agents`                          | **`web` のみ**    | エージェント一覧と現在権限取得（`sha256` 除外）    |
-|                 | `PUT`          | `/web/agents/{name}/apps`              | **`web` のみ**    | エージェントの `allowed_apps` / `deployable_apps` 直接更新 |
+| カテゴリ            | メソッド           | パス                                      | チャネル            | 概要                                                        |
+| :-------------- | :------------- | :-------------------------------------- | :-------------- | :-------------------------------------------------------- |
+| **ブラウザ認証セッション** | `POST`         | `/web/auth/session`                     | `web` のみ        | `/apps/*` 用 CloudFront Signed Cookies 発行（`Set-Cookie` 3種） |
+|                 | `DELETE`       | `/web/auth/session`                     | `web` のみ        | `/apps/*` 用 CloudFront Signed Cookies 即時失効（`Max-Age=0`）   |
+| **Artifacts**   | `GET`          | `/{ch}/artifacts`                       | `web` / `agent` | Artifact 一覧取得（ページング、`body_md` 省略）                         |
+|                 | `POST`         | `/{ch}/artifacts`                       | `web` / `agent` | Artifact 新規作成（`version=1`）                                |
+|                 | `GET`          | `/{ch}/artifacts/{id}`                  | `web` / `agent` | Artifact 単体取得（`body_md` 含む）                               |
+|                 | `PUT`          | `/{ch}/artifacts/{id}`                  | `web` / `agent` | Artifact 楽観ロック更新（部分更新）                                    |
+| **PWA バンドル**    | `PUT` / `POST` | `/{ch}/apps/{slug}/bundle`              | `web` / `agent` | PWA バンドル一括同期デプロイ（JSON / ZIP）                              |
+|                 | `GET`          | `/{ch}/apps/{slug}/bundle`              | `web` / `agent` | デプロイ済みファイル一覧取得（任意で中身込み）                                   |
+|                 | `GET`          | `/{ch}/apps/{slug}/bundle/{file_path}`  | `web` / `agent` | デプロイ済み単一ファイル取得                                            |
+|                 | `DELETE`       | `/{ch}/apps/{slug}/bundle`              | `web` / `agent` | デプロイ済みバンドル全削除                                             |
+| **App Records** | `GET`          | `/{ch}/apps/{slug}/records`             | `web` / `agent` | アプリ汎用レコード全件取得                                             |
+|                 | `GET`          | `/{ch}/apps/{slug}/records/{key}`       | `web` / `agent` | アプリ汎用レコード単体取得                                             |
+|                 | `PUT`          | `/{ch}/apps/{slug}/records/{key}`       | `web` / `agent` | アプリ汎用レコード作成・上書き保存                                         |
+|                 | `DELETE`       | `/{ch}/apps/{slug}/records/{key}`       | `web` / `agent` | アプリ汎用レコード削除                                               |
+| **Memories**    | `GET`          | `/{ch}/memories`                        | `web` / `agent` | Memory 一覧取得（ページング、`body_md` 省略）                           |
+|                 | `POST`         | `/{ch}/memories`                        | `web` / `agent` | Memory 新規作成（`version=1`）                                  |
+|                 | `GET`          | `/{ch}/memories/{id}`                   | `web` / `agent` | Memory 単体取得（`body_md` 含む）                                 |
+|                 | `PUT`          | `/{ch}/memories/{id}`                   | `web` / `agent` | Memory 楽観ロック更新（旧版を `VER#` 退避）                             |
+|                 | `GET`          | `/web/memories/{id}/versions`           | **`web` のみ**    | 退避済み更新履歴一覧取得（降順）                                          |
+|                 | `POST`         | `/web/memories/{id}/rollback`           | **`web` のみ**    | 指定バージョンからの非破壊ロールバック                                       |
+| **権限リクエスト**     | `POST`         | `/agent/permission-requests`            | **`agent` のみ**  | 新規アプリ権限（`allowed_apps` / `deployable_apps`）要求             |
+|                 | `GET`          | `/{ch}/permission-requests`             | `web` / `agent` | 権限リクエスト一覧取得（`agent` は自リクエストのみ）                            |
+|                 | `GET`          | `/{ch}/permission-requests/{id}`        | `web` / `agent` | 権限リクエスト単体取得（`agent` は自リクエストのみ）                            |
+|                 | `POST`         | `/web/permission-requests/{id}/approve` | **`web` のみ**    | 権限リクエスト承認・SSM パラメータ更新                                     |
+|                 | `POST`         | `/web/permission-requests/{id}/reject`  | **`web` のみ**    | 権限リクエスト却下（SSM 未変更）                                        |
+| **エージェント権限**    | `GET`          | `/web/agents`                           | **`web` のみ**    | エージェント一覧と現在権限取得（`sha256` 除外）                              |
+|                 | `PUT`          | `/web/agents/{name}/apps`               | **`web` のみ**    | エージェントの `allowed_apps` / `deployable_apps` 直接更新           |
 
 ---
 
@@ -147,10 +147,10 @@
 
 ### `GET /{channel}/artifacts`
 - **クエリ**: `role`, `status`, `artifact_kind`（`"pwa"` / `"doc"`）, `limit`, `cursor`
-- **レスポンス `200 OK`**: `{"items": [ArtifactSummary...], "next_cursor": "<cursor>|null"}`（`body_md` は除外）
+- **レスポンス `200 OK`**: `{"items": [ArtifactSummary...], "next_cursor": "<cursor>|null"}`（`body_md`・`bundle_files` は除外。doc バンドルがある場合は `bundle_file_count` を含む）
 
 ### `GET /{channel}/artifacts/{id}`
-- **レスポンス `200 OK`**: `{"item": Artifact}`（`body_md` 含む）
+- **レスポンス `200 OK`**: `{"item": Artifact}`（`body_md` および doc バンドル登録時は `bundle_files`・`bundle_file_count` を含む）
 - **主なエラー**: `403 FORBIDDEN`（権限外ロール）、`404 NOT_FOUND`
 
 ### `POST /{channel}/artifacts`
@@ -164,8 +164,17 @@
 - **リクエストボディ（JSON）**:
   - 必須: `expected_version`（1 以上の整数。`version` 属性未付与の旧データは `1` とみなす）
   - 任意（省略フィールドは既存値を維持する部分更新）: `title`, `author_agent`, `status`, `sensitivity`, `role_scopes`, `artifact_kind`, `app_slug`（`null` で解除可、ただし `pwa` 時は必須）, `related_ids`, `tags`, `body_md`
-- **レスポンス `200 OK`**: `{"item": Artifact}`（`version = expected_version + 1`、`created_at` は維持）
+- **レスポンス `200 OK`**: `{"item": Artifact}`（`version = expected_version + 1`、`created_at`・`bundle_files`・`bundle_file_count` は維持）
 - **主なエラー**: `400`, `403`（変更前後いずれかの `role_scopes` 権限外）, `404`, `409`（`details.current_version` 付き）
+
+### doc Artifact 専用バンドル API（[doc_bundles.py](../backend/src/handlers/doc_bundles.py)）
+S3 の `apps/_docs/{id}/` 配下に複数 `.md`＋画像を保存し、更新・削除時に CloudFront（`/apps/_docs/{id}/*`）のキャッシュ無効化と親 Artifact `META` の `bundle_files` / `bundle_file_count` 同期を行います。認可は親 Artifact の `role_scopes` で判定します（`artifact_kind == "doc"` かつ `id` に `..` を含まないこと）。
+
+- **共通制約**: パスは Unicode NFC 正規化・最大 256 文字・ドット始まり/`..` 禁止・日本語可。許可拡張子は `.md`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.svg`。最低 1 件の `.md` 必須、最大 **100 ファイル**・展開後合計 **4MiB**。
+- **`PUT` / `POST /{channel}/artifacts/{id}/bundle`**: JSON（`{"files": {...}}`）または ZIP（`Content-Type: application/zip`）で一括同期デプロイ。`200 OK`: `{"artifact_id", "url_path", "uploaded", "deleted", "total_bytes", "bundle_file_count", "invalidation_id"}`
+- **`GET /{channel}/artifacts/{id}/bundle`**: ファイル一覧（`?include_content=true` で中身込み、合計文字数上限超過時は `413`）。`200 OK`: `{"artifact_id", "url_path", "files": [...]}`
+- **`GET /{channel}/artifacts/{id}/bundle/{file_path}`**: 単一ファイル取得。`200 OK`: `{"artifact_id", "path", "size", "content_type", "encoding", "content"}`
+- **`DELETE /{channel}/artifacts/{id}/bundle`**: S3 バンドル全削除＋CloudFront Invalidation＋`META` の `bundle_files` / `bundle_file_count` 削除。`200 OK`: `{"deleted": true, "artifact_id", "deleted_files", "invalidation_id"}`
 
 ---
 

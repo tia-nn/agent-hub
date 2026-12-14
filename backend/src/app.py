@@ -16,6 +16,7 @@ from handlers import (
     app_records,
     artifacts,
     auth_session,
+    doc_bundles,
     memories,
     permission_requests,
 )
@@ -90,6 +91,50 @@ def _dispatch(
         if method == "PUT":
             return artifacts.update_artifact(
                 _ddb(), table_name, auth, item_id, event, now_fn
+            )
+
+    if len(rest) == 3 and rest[0] == "artifacts" and rest[2] == "bundle":
+        item_id = rest[1]
+        resolved_s3 = s3_client or app_bundles.get_s3_client()
+        if method == "GET":
+            return doc_bundles.get_doc_bundle(
+                _ddb(), table_name, resolved_s3, web_bucket, auth, item_id, event
+            )
+        if method in ("PUT", "POST"):
+            resolved_cf = cf_client or app_bundles.get_cloudfront_client()
+            return doc_bundles.deploy_doc_bundle(
+                _ddb(),
+                table_name,
+                resolved_s3,
+                resolved_cf,
+                web_bucket,
+                distribution_id,
+                auth,
+                item_id,
+                event,
+                now_fn,
+            )
+        if method == "DELETE":
+            resolved_cf = cf_client or app_bundles.get_cloudfront_client()
+            return doc_bundles.delete_doc_bundle(
+                _ddb(),
+                table_name,
+                resolved_s3,
+                resolved_cf,
+                web_bucket,
+                distribution_id,
+                auth,
+                item_id,
+                now_fn,
+            )
+
+    if len(rest) >= 4 and rest[0] == "artifacts" and rest[2] == "bundle":
+        item_id = rest[1]
+        file_path = "/".join(rest[3:])
+        if method == "GET":
+            resolved_s3 = s3_client or app_bundles.get_s3_client()
+            return doc_bundles.get_doc_bundle_file(
+                _ddb(), table_name, resolved_s3, web_bucket, auth, item_id, file_path
             )
 
     if len(rest) == 3 and rest[0] == "apps" and rest[2] == "records":

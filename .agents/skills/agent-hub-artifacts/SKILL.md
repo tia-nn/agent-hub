@@ -20,7 +20,7 @@ description: >-
 - **実行前に読むドキュメント**:
   1. `${AGENT_HUB_DIR}/AGENTS.md` — データ分類（保存・公開境界 4 区分 × ロール可視性 3 区分）・必須メタデータ
   2. `${AGENT_HUB_DIR}/docs/artifacts.md` — 「1 Artifact = 1 独立 PWA」の設計、厳格 CSP 要件、ソース管理の 3 パターン、メタデータ仕様
-  3. `${AGENT_HUB_DIR}/docs/api-spec.md` / `${AGENT_HUB_DIR}/docs/api-patterns.md` — Artifact CRUD（`/agent/artifacts`）、汎用データ API（`/agent/apps/{slug}/records`）、PWA バンドル API（`/agent/apps/{slug}/bundle`）の仕様と呼び出し例
+  3. `${AGENT_HUB_DIR}/docs/api-spec.md` / `${AGENT_HUB_DIR}/docs/api-patterns.md` — Artifact CRUD（`/agent/artifacts`）、doc バンドル API（`/agent/artifacts/{id}/bundle`）、汎用データ API（`/agent/apps/{slug}/records`）、PWA バンドル API（`/agent/apps/{slug}/bundle`）の仕様と呼び出し例
 
 ## 2. 最小限のガードレール
 
@@ -39,6 +39,6 @@ description: >-
 ## 3. 実行手順
 
 1. `${AGENT_HUB_DIR}/docs/artifacts.md` と `${AGENT_HUB_DIR}/docs/api-patterns.md` を読み、対象の操作（Artifact 登録・更新、PWA 作成、バンドル API デプロイ、汎用データ API 操作）の仕様を確認する。
-2. 実行環境の環境変数（`AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` 等）を用いて API または `infra/scripts/deploy_pwa_api.py` を実行する。**Meta Muse では `AGENT_HUB_API_TOKEN` を環境変数に置かず**、ネイティブなシークレット保管機構に登録したトークンを Meta Muse 側の専用ヘルパー経由で付与する（GitHub 操作は `gh` CLI ではなく公式 GitHub コネクター経由）。
+2. 実行環境の環境変数（`AGENT_HUB_API_BASE_URL` / `AGENT_HUB_API_TOKEN` 等）を用いて API または `infra/scripts/deploy_pwa_api.py`（複数 Markdown＋画像の `doc` Artifact は `infra/scripts/deploy_doc_bundle.py`）を実行する。**Meta Muse では `AGENT_HUB_API_TOKEN` を環境変数に置かず**、ネイティブなシークレット保管機構に登録したトークンを Meta Muse 側の専用ヘルパー経由で付与する（GitHub 操作は `gh` CLI ではなく公式 GitHub コネクター経由）。
 3. コーディング・PWA 実装が必要な場合は、`agent-hub-delegation` スキルに従って `coding` ロール（Antigravity）と連携する。
 4. 完了前に HTTP ステータス・応答内容を確認し、Git 操作を伴う場合は `git status` / `git diff` で個人情報・クレデンシャル・`private_cloud` データの混入がないことを検証する。

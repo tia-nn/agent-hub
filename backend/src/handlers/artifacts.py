@@ -267,6 +267,12 @@ def update_artifact(
 
     if artifact_kind == "pwa" and not app_slug:
         raise ValidationError("artifact_kind が 'pwa' の場合は app_slug が必須です")
+    if artifact_kind != "doc" and (
+        current.get("bundle_file_count", 0) > 0 or current.get("bundle_files")
+    ):
+        raise ValidationError(
+            "doc バンドルが存在する Artifact は artifact_kind を変更できません。先にバンドルを削除してください"
+        )
 
     related_ids = (
         validate_string_list(body["related_ids"], "related_ids")
@@ -286,12 +292,75 @@ def update_artifact(
 
     epoch = (now_fn or now_epoch)()
     timestamp = now_iso(epoch)
+    next_version = expected_version + 1
+
+    # bundle_files / bundle_file_count に触らない update_item で部分更新し、
+    # バンドル同期（doc_bundles.py）との同時更新によるロストアップデートを防ぐ
+    set_clauses = [
+        "GSI1SK = :gsi1sk",
+        "title = :title",
+        "author_agent = :author_agent",
+        "#status = :status",
+        "sensitivity = :sensitivity",
+        "role_scopes = :role_scopes",
+        "artifact_kind = :artifact_kind",
+        "version = :next_version",
+        "related_ids = :related_ids",
+        "tags = :tags",
+        "body_md = :body_md",
+        "updated_at = :updated_at",
+    ]
+    expr_names: dict[str, str] = {"#status": "status"}
+    expr_values: dict[str, Any] = {
+        ":gsi1sk": to_ddb_value(f"{timestamp}#{item_id}"),
+        ":title": to_ddb_value(title),
+        ":author_agent": to_ddb_value(author_agent),
+        ":status": to_ddb_value(status),
+        ":sensitivity": to_ddb_value(sensitivity),
+        ":role_scopes": to_ddb_value(new_roles),
+        ":artifact_kind": to_ddb_value(artifact_kind),
+        ":next_version": to_ddb_value(next_version),
+        ":related_ids": to_ddb_value(related_ids),
+        ":tags": to_ddb_value(tags),
+        ":body_md": to_ddb_value(body_md),
+        ":updated_at": to_ddb_value(timestamp),
+    }
+
+    remove_clauses: list[str] = []
+    if app_slug is not None:
+        set_clauses.append("app_slug = :app_slug")
+        expr_values[":app_slug"] = to_ddb_value(app_slug)
+    else:
+        remove_clauses.append("app_slug")
+
+    update_expr = "SET " + ", ".join(set_clauses)
+    if remove_clauses:
+        update_expr += " REMOVE " + ", ".join(remove_clauses)
+
+    # 読み取り後に他の更新（role_scopes 変更を含む）が割り込んだ場合は書き込まず 409 にする
+    if has_version_attr:
+        condition = "attribute_exists(PK) AND version = :expected_version"
+        expr_values[":expected_version"] = to_ddb_value(expected_version)
+    else:
+        condition = "attribute_exists(PK) AND attribute_not_exists(version)"
+
+    try:
+        ddb_client.update_item(
+            TableName=table_name,
+            Key=to_ddb_item({"PK": f"ITEM#{item_id}", "SK": "META"}),
+            UpdateExpression=update_expr,
+            ConditionExpression=condition,
+            ExpressionAttributeNames=expr_names,
+            ExpressionAttributeValues=expr_values,
+        )
+    except Exception as exc:
+        if is_conditional_check_failed(exc):
+            return error_response(
+                409, "CONFLICT", "更新中に競合が発生しました。最新を取得してください"
+            )
+        raise
 
     record: dict[str, Any] = {
-        "PK": f"ITEM#{item_id}",
-        "SK": "META",
-        "GSI1PK": "TYPE#artifact",
-        "GSI1SK": f"{timestamp}#{item_id}",
         "id": item_id,
         "type": "artifact",
         "title": title,
@@ -300,7 +369,7 @@ def update_artifact(
         "sensitivity": sensitivity,
         "role_scopes": new_roles,
         "artifact_kind": artifact_kind,
-        "version": expected_version + 1,
+        "version": next_version,
         "related_ids": related_ids,
         "tags": tags,
         "body_md": body_md,
@@ -309,32 +378,9 @@ def update_artifact(
     }
     if app_slug is not None:
         record["app_slug"] = app_slug
+    if "bundle_files" in current:
+        record["bundle_files"] = current["bundle_files"]
+    if "bundle_file_count" in current:
+        record["bundle_file_count"] = current["bundle_file_count"]
 
-    # 読み取り後に他の更新（role_scopes 変更を含む）が割り込んだ場合は書き込まず 409 にする
-    if has_version_attr:
-        condition = "attribute_exists(PK) AND version = :expected_version"
-        condition_values: dict[str, Any] | None = {
-            ":expected_version": to_ddb_value(expected_version)
-        }
-    else:
-        condition = "attribute_exists(PK) AND attribute_not_exists(version)"
-        condition_values = None
-
-    put_kwargs: dict[str, Any] = {
-        "TableName": table_name,
-        "Item": to_ddb_item(record),
-        "ConditionExpression": condition,
-    }
-    if condition_values is not None:
-        put_kwargs["ExpressionAttributeValues"] = condition_values
-
-    try:
-        ddb_client.put_item(**put_kwargs)
-    except Exception as exc:
-        if is_conditional_check_failed(exc):
-            return error_response(
-                409, "CONFLICT", "更新中に競合が発生しました。最新を取得してください"
-            )
-        raise
-
-    return json_response(200, {"item": _clean_item(record)})
+    return json_response(200, {"item": record})

@@ -207,11 +207,11 @@ class ArtifactApiTests(unittest.TestCase):
 
     def test_concurrent_role_change_between_read_and_write_is_rejected(self) -> None:
         self._create("art-race-001", ["shared"])
-        original_put = self.ddb.put_item
+        original_update = self.ddb.update_item
 
-        def put_with_interleaved_update(**kwargs):
+        def update_with_interleaved_update(**kwargs):
             # coding エージェントが読み取った直後に、Web から uncensored 専用へ変更されたとみなす
-            self.ddb.put_item = original_put
+            self.ddb.update_item = original_update
             res = app.lambda_handler(
                 make_web_event(
                     "PUT",
@@ -224,9 +224,9 @@ class ArtifactApiTests(unittest.TestCase):
                 now_fn=self._tick,
             )
             self.assertEqual(res["statusCode"], 200)
-            return original_put(**kwargs)
+            return original_update(**kwargs)
 
-        self.ddb.put_item = put_with_interleaved_update
+        self.ddb.update_item = update_with_interleaved_update
         code, _ = self._call(
             make_agent_event(
                 "PUT",

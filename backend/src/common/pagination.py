@@ -13,8 +13,8 @@ from common.validation import ValidationError
 DEFAULT_LIST_LIMIT = 50
 MAX_LIST_LIMIT = 100
 
-# 一覧は Lambda の 6MB レスポンス上限を超えないよう本文を返さず、本文は単体 GET で取得させる
-LIST_OMITTED_KEYS = frozenset({"body_md"})
+# 一覧は Lambda の 6MB レスポンス上限を超えないよう本文やファイル一覧詳細を返さず、単体 GET で取得させる
+LIST_OMITTED_KEYS = frozenset({"body_md", "bundle_files"})
 
 _CURSOR_KEYS = ("PK", "SK", "GSI1PK", "GSI1SK")
 

@@ -219,6 +219,41 @@ curl -sS --max-time 15 \
   "${AGENT_HUB_API_BASE_URL}/agent/apps/my-tool/bundle"
 ```
 
+### 2.5 doc Artifact 専用バンドル API（複数 Markdown + 画像の同期・取得・削除）
+親 `doc` Artifact の `role_scopes` 権限だけで、`/apps/_docs/{id}/` へ複数の `.md` と画像（`.png` / `.jpg` / `.webp` / `.gif` / `.svg`）を一括同期できます（`deployable_apps` 承認は不要）。
+
+```bash
+# 1) ローカルディレクトリを ZIP 化してデプロイ（親 Artifact 新規作成も同時実行可）
+./infra/scripts/deploy_doc_bundle.py art-design-001 ./docs-dir \
+  --create --title "設計書一式" --role shared --author antigravity
+
+# 既存 doc Artifact のバンドル更新 / dry-run 確認
+./infra/scripts/deploy_doc_bundle.py art-design-001 ./docs-dir --dry-run
+./infra/scripts/deploy_doc_bundle.py art-design-001 ./docs-dir
+
+# 2) JSON 形式で直接デプロイ
+jq -n \
+  --arg readme $'# 設計書\n\n- [詳細](./detail.md)\n' \
+  --arg detail $'# 詳細設計\n' \
+  '{
+    files: {
+      "README.md": $readme,
+      "detail.md": $detail
+    }
+  }' | curl -sS --max-time 30 \
+  -X PUT "${AGENT_HUB_API_BASE_URL}/agent/artifacts/art-design-001/bundle" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  -d @-
+
+# 3) 一覧確認 / 単一ファイル取得 / 削除
+./infra/scripts/deploy_doc_bundle.py art-design-001 --list
+curl -sS --max-time 15 \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  "${AGENT_HUB_API_BASE_URL}/agent/artifacts/art-design-001/bundle/README.md"
+./infra/scripts/deploy_doc_bundle.py art-design-001 --delete
+```
+
 ---
 
 ### 2.6 アプリ権限リクエスト（`allowed_apps` / `deployable_apps`）
