@@ -74,6 +74,10 @@ def _dispatch(
                 _ddb(), table_name, auth, item_id, event, now_fn
             )
 
+    if len(rest) == 3 and rest[0] == "artifacts" and rest[2] == "update-guide":
+        if method == "GET":
+            return artifacts.get_update_guide(_ddb(), table_name, auth, rest[1])
+
     if len(rest) >= 4 and rest[0] == "artifacts" and rest[2] == "files":
         item_id = rest[1]
         file_path = "/".join(rest[3:])

@@ -72,5 +72,5 @@
   - **プロジェクト固有のコーディング記憶は Antigravity ネイティブの仕組みへ委譲** し、`agent-hub` の `coding` メモリにはプロジェクト横断の最小限の方針のみを置く。
   - REST API は `POST`（新規作成）と `PUT`（`expected_version` 指定更新）に分離し、更新時は `TransactWriteItems` で旧版を `VER#<6桁ゼロ埋め>`（**TTL 約 3 ヶ月〔90日〕** で自動整理）へ退避して管理画面 PWA から非破壊ロールバック可能とする。
 - **必須メタデータ（YAML frontmatter / DynamoDB 属性共通）**:
-  - `id`, `type` (`artifact` / `memory`), `title`, `author_agent`, `status`, `sensitivity` (`public` / `private_cloud`), `role_scopes`（必須）, `tier` (`memory` 任意), `version` (`memory` 推奨), `artifact_kind` (`artifact` 推奨), `app_slug` (`pwa` 時), `related_ids`, `tags`, `created_at`, `updated_at`
+  - `id`, `type` (`artifact` / `memory`), `title`, `author_agent`, `status`, `sensitivity` (`public` / `private_cloud`), `role_scopes`（必須）, `tier` (`memory` 任意), `version` (`memory` 推奨), `artifact_kind` (`artifact` 推奨), `app_slug` (`pwa` 時), `update_guide_id` (`artifact` 任意・更新手順書の doc Artifact ID), `related_ids`, `tags`, `created_at`, `updated_at`
 - **転記禁止**: クレデンシャル・接続秘匿情報を GitHub・AWS・Featherless AI・Muse メール・Google スプレッドシート／ドライブへ転記・送信しない（エージェント間でも受け渡さない）。また `private_cloud` の内容を GitHub パブリックリポジトリへ転記しない。

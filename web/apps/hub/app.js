@@ -283,14 +283,7 @@
       btn.type = "button";
       btn.className =
         "item-card" + (item.id === state.selectedArtifactId ? " selected" : "");
-      btn.addEventListener("click", () => {
-        if (state.selectedArtifactId !== item.id) {
-          state.selectedDocPath = null;
-        }
-        state.selectedArtifactId = item.id;
-        renderArtifactList();
-        renderArtifactDetail();
-      });
+      btn.addEventListener("click", () => selectArtifact(item.id));
 
       const header = document.createElement("div");
       header.className = "item-card-header";
@@ -308,6 +301,12 @@
         const badge = document.createElement("span");
         badge.className = "badge badge-files";
         badge.textContent = item.file_count + " ファイル";
+        header.appendChild(badge);
+      }
+      if (item.update_guide_id) {
+        const badge = document.createElement("span");
+        badge.className = "badge badge-guide";
+        badge.textContent = "手順書あり";
         header.appendChild(badge);
       }
 
@@ -360,6 +359,7 @@
       formatDate(item.updated_at);
     meta.appendChild(metaText);
     info.appendChild(meta);
+    appendUpdateGuideInfo(info, item);
 
     const actions = document.createElement("div");
     actions.className = "detail-actions";
@@ -386,6 +386,74 @@
     pane.appendChild(header);
 
     appendArtifactContent(pane, item);
+  }
+
+  function selectArtifact(id) {
+    if (state.selectedArtifactId !== id) {
+      state.selectedDocPath = null;
+    }
+    state.selectedArtifactId = id;
+    renderArtifactList();
+    renderArtifactDetail();
+  }
+
+  /* ---------------- 更新手順書（閲覧のみ） ---------------- */
+
+  function createArtifactLink(target) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "link-btn";
+    btn.textContent = target.title;
+    btn.title = target.id;
+    btn.addEventListener("click", () => selectArtifact(target.id));
+    return btn;
+  }
+
+  // サーバーの GET .../update-guide と同じ条件を、一覧の情報だけで確かめる
+  function describeGuideProblem(guide, target) {
+    if ((guide.artifact_kind || "doc") !== "doc") {
+      return "手順書が doc ではありません";
+    }
+    const guideRoles = guide.role_scopes || ["shared"];
+    const missing = (target.role_scopes || ["shared"]).filter((r) => !guideRoles.includes(r));
+    return missing.length > 0 ? "手順書に足りないロール: " + missing.join(", ") : "";
+  }
+
+  function appendUpdateGuideInfo(info, item) {
+    if (item.update_guide_id) {
+      const line = document.createElement("p");
+      line.className = "guide-line";
+      line.appendChild(document.createTextNode("更新手順書: "));
+      const guide = state.artifacts.find((x) => x.id === item.update_guide_id);
+      const problem = guide
+        ? describeGuideProblem(guide, item)
+        : item.update_guide_id + " が見つかりません";
+      if (guide) {
+        line.appendChild(createArtifactLink(guide));
+      }
+      if (problem) {
+        const warn = document.createElement("span");
+        warn.className = "error-text";
+        warn.textContent = " " + problem + "（この手順書では更新を任せられません）";
+        line.appendChild(warn);
+      }
+      info.appendChild(line);
+    }
+
+    // 手順書は複数の Artifact で共有できるため、書き換えたときに影響する先を出す
+    const users = state.artifacts.filter((x) => x.update_guide_id === item.id);
+    if (users.length > 0) {
+      const line = document.createElement("p");
+      line.className = "guide-line";
+      line.appendChild(document.createTextNode("この手順書で更新する Artifact: "));
+      users.forEach((user, index) => {
+        if (index > 0) {
+          line.appendChild(document.createTextNode("、"));
+        }
+        line.appendChild(createArtifactLink(user));
+      });
+      info.appendChild(line);
+    }
   }
 
   /* ---------------- 複数ファイルの doc Artifact（閲覧のみ） ---------------- */

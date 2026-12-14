@@ -57,6 +57,7 @@ agent-hub/
 │       └── SKILL.md
 ├── templates/
 │   ├── artifact.md                   # Artifact テンプレート（GitHub / DynamoDB 共通スキーマ）
+│   ├── artifact-update-guide.md      # Artifact の更新手順書テンプレート（更新を他エージェントへ任せる用）
 │   └── memory.md                     # Memory テンプレート（DynamoDB 共通スキーマ）
 ├── memory/
 │   └── context.md                    # 公開・汎用の基本方針コンテキスト（実データは AWS 管理）

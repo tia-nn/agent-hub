@@ -121,11 +121,11 @@ def validate_artifact_kind(value: Any, default: str | None = "doc") -> str:
     return value
 
 
-def validate_id(value: Any) -> str:
+def validate_id(value: Any, field_name: str = "id") -> str:
     """アイテム ID の形式を検証する。"""
     if not isinstance(value, str) or not ID_PATTERN.match(value):
         raise ValidationError(
-            "id は先頭英数字・以降英数字/._- の 1〜128 文字で指定してください"
+            f"{field_name} は先頭英数字・以降英数字/._- の 1〜128 文字で指定してください"
         )
     return value
 
