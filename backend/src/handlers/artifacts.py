@@ -2,6 +2,11 @@
 
 doc Artifact は複数の Markdown ファイルを持てる。目次は META の files 属性に、
 本文は子アイテム（PK=ITEM#<id>, SK=FILE#<path>）に置き、権限は META の role_scopes で判定する。
+
+Artifact は update_guide_id で別の doc Artifact を「更新手順書」として紐づけられる。
+手順書は他のエージェントが実行する指示になるため、手順書の role_scopes が対象の role_scopes を
+すべて含むことを紐づけ時と取得時に検査し、対象を更新できないロールが手順書経由で
+対象の更新作業へ指示を混ぜられないようにする。
 """
 
 from __future__ import annotations
@@ -141,6 +146,46 @@ def _get_meta_item(
     return from_ddb_item(item)
 
 
+def _missing_guide_roles(guide: dict[str, Any], target_roles: list[str]) -> list[str]:
+    """対象の role_scopes のうち、手順書の role_scopes に含まれないものを返す。"""
+    guide_roles = set(guide.get("role_scopes") or ["shared"])
+    return [role for role in target_roles if role not in guide_roles]
+
+
+def _check_update_guide_link(
+    ddb_client: Any,
+    table_name: str,
+    auth: AuthContext,
+    item_id: str,
+    guide_id: str,
+    target_roles: list[str],
+) -> dict[str, Any] | None:
+    """update_guide_id に紐づける手順書を検証し、使えない場合はエラー応答を返す。"""
+    # 更新作業が自分の手順を書き換えてしまわないよう、手順書は対象と別の Artifact にする
+    if guide_id == item_id:
+        raise ValidationError("update_guide_id に自分自身の ID は指定できません")
+
+    guide = _get_meta_item(ddb_client, table_name, guide_id)
+    if guide is None or guide.get("type") != "artifact":
+        raise ValidationError(f"update_guide_id の Artifact '{guide_id}' が見つかりません")
+    if not auth.can_read_roles(guide.get("role_scopes") or ["shared"]):
+        return error_response(
+            403, "FORBIDDEN", "update_guide_id の Artifact を参照する権限がありません"
+        )
+    if guide.get("artifact_kind", "doc") != "doc":
+        raise ValidationError(
+            "update_guide_id には artifact_kind が 'doc' の Artifact を指定してください"
+        )
+
+    missing = _missing_guide_roles(guide, target_roles)
+    if missing:
+        raise ValidationError(
+            "更新手順書の role_scopes は、この Artifact の role_scopes をすべて含む必要があります"
+            f"（手順書に足りないロール: {', '.join(missing)}）"
+        )
+    return None
+
+
 def list_artifacts(
     ddb_client: Any,
     table_name: str,
@@ -227,6 +272,52 @@ def get_artifact_file(
     return json_response(200, {"item": _clean_item(from_ddb_item(raw))})
 
 
+def get_update_guide(
+    ddb_client: Any,
+    table_name: str,
+    auth: AuthContext,
+    item_id: str,
+) -> dict[str, Any]:
+    """更新を任されたエージェント向けに、対象 Artifact と紐づく更新手順書を検査して返す。"""
+    item_id = validate_id(item_id)
+    target = _get_meta_item(ddb_client, table_name, item_id)
+    if target is None or target.get("type") != "artifact":
+        return error_response(404, "NOT_FOUND", "指定された Artifact が見つかりません")
+
+    target_roles = target.get("role_scopes") or ["shared"]
+    if not auth.can_read_roles(target_roles):
+        return error_response(403, "FORBIDDEN", "この Artifact を参照する権限がありません")
+
+    guide_id = target.get("update_guide_id")
+    if not guide_id:
+        return error_response(
+            404, "NOT_FOUND", "この Artifact には更新手順書が設定されていません"
+        )
+
+    guide = _get_meta_item(ddb_client, table_name, guide_id)
+    if guide is None or guide.get("type") != "artifact":
+        return error_response(
+            404, "NOT_FOUND", f"更新手順書の Artifact '{guide_id}' が見つかりません"
+        )
+    if not auth.can_read_roles(guide.get("role_scopes") or ["shared"]):
+        return error_response(403, "FORBIDDEN", "更新手順書を参照する権限がありません")
+
+    # 紐づけた後に手順書側の role_scopes や種類が変わっている場合があるため、渡す直前にも検査する
+    missing = _missing_guide_roles(guide, target_roles)
+    if guide.get("artifact_kind", "doc") != "doc" or missing:
+        return error_response(
+            422,
+            "UPDATE_GUIDE_UNSAFE",
+            "更新手順書の role_scopes がこの Artifact の role_scopes をすべて含んでいないか、"
+            "手順書が doc ではありません。手順書に従わず、所有者に確認してください",
+            {"missing_roles": missing} if missing else None,
+        )
+
+    return json_response(
+        200, {"target": _public_item(target), "guide": _public_item(guide)}
+    )
+
+
 def create_artifact(
     ddb_client: Any,
     table_name: str,
@@ -263,11 +354,22 @@ def create_artifact(
         raise ValidationError("delete_files は更新（PUT）でのみ指定できます")
     if upserts and artifact_kind != "doc":
         raise ValidationError(_FILES_DOC_ONLY_MESSAGE)
+    raw_guide_id = body.get("update_guide_id")
+    update_guide_id = (
+        validate_id(raw_guide_id, "update_guide_id") if raw_guide_id is not None else None
+    )
 
     if not auth.can_write_roles(role_scopes):
         return error_response(
             403, "FORBIDDEN", "指定された role_scopes へ書き込む権限がありません"
         )
+
+    if update_guide_id is not None:
+        guide_error = _check_update_guide_link(
+            ddb_client, table_name, auth, item_id, update_guide_id, role_scopes
+        )
+        if guide_error is not None:
+            return guide_error
 
     epoch = (now_fn or now_epoch)()
     timestamp = now_iso(epoch)
@@ -294,6 +396,8 @@ def create_artifact(
     }
     if app_slug is not None:
         record["app_slug"] = app_slug
+    if update_guide_id is not None:
+        record["update_guide_id"] = update_guide_id
 
     changes: FileChanges | None = None
     if artifact_kind == "doc":
@@ -439,6 +543,26 @@ def update_artifact(
                 "先に delete_files で全ファイルを削除してください"
             )
 
+    # update_guide_id は省略すると現状維持、null で紐づけを外す
+    current_guide_id = current.get("update_guide_id")
+    if "update_guide_id" in body:
+        raw_guide_id = body["update_guide_id"]
+        update_guide_id = (
+            validate_id(raw_guide_id, "update_guide_id") if raw_guide_id is not None else None
+        )
+    else:
+        update_guide_id = current_guide_id
+
+    # 紐づけ先かロールが変わるときだけ検査する。手順書側が後から変わった場合は、
+    # 関係のない更新を止めないよう、ここではなく取得 API（get_update_guide）で検出する
+    roles_changed = set(new_roles) != set(current_roles)
+    if update_guide_id is not None and (update_guide_id != current_guide_id or roles_changed):
+        guide_error = _check_update_guide_link(
+            ddb_client, table_name, auth, item_id, update_guide_id, new_roles
+        )
+        if guide_error is not None:
+            return guide_error
+
     epoch = (now_fn or now_epoch)()
     timestamp = now_iso(epoch)
 
@@ -464,6 +588,8 @@ def update_artifact(
     }
     if app_slug is not None:
         record["app_slug"] = app_slug
+    if update_guide_id is not None:
+        record["update_guide_id"] = update_guide_id
 
     changes: FileChanges | None = None
     if artifact_kind == "doc":

@@ -184,6 +184,43 @@ curl -sS --max-time 15 \
   "${AGENT_HUB_API_BASE_URL}/agent/artifacts/art-20261214-docs/files/$(jq -rn --arg p '設計/api.md' '$p | @uri')"
 ```
 
+#### 更新手順書（`update_guide_id`）と更新の委譲
+更新手順書は独立した doc Artifact として登録し、更新される側の `update_guide_id` で紐づけます（仕様は [docs/artifacts.md §6.5](./artifacts.md#65-更新手順書と更新の委譲)。手順書の `role_scopes` は対象の `role_scopes` をすべて含む必要があります）。
+
+```bash
+# 1) 更新手順書を doc Artifact として登録する（templates/artifact-update-guide.md の本文を使う）
+jq -n --rawfile body ./weekly-report-guide.md \
+  '{
+    id: "art-20261214-guide-weekly",
+    title: "週次レポートの更新手順",
+    author_agent: "antigravity",
+    sensitivity: "private_cloud",
+    role_scopes: ["secretary"],
+    artifact_kind: "doc",
+    tags: ["update-guide"],
+    body_md: $body
+  }' | curl -sS --max-time 15 \
+  -X POST "${AGENT_HUB_API_BASE_URL}/agent/artifacts" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  -d @-
+
+# 2) 更新される側に紐づける（外すときは update_guide_id: null）
+jq -n '{ expected_version: 3, update_guide_id: "art-20261214-guide-weekly" }' \
+  | curl -sS --max-time 15 \
+  -X PUT "${AGENT_HUB_API_BASE_URL}/agent/artifacts/art-20261201-weekly-report" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  -d @-
+
+# 3) 更新を任されたエージェントは、対象と手順書をこの API でまとめて取得する
+#    404（手順書なし・消えた）/ 403 / 422 UPDATE_GUIDE_UNSAFE（ロール不足など）なら更新しない
+curl -sS --max-time 15 \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  "${AGENT_HUB_API_BASE_URL}/agent/artifacts/art-20261201-weekly-report/update-guide" \
+  | jq '{version: .target.version, guide: .guide.body_md}'
+```
+
 ### 2.3 個別 Artifact PWA 用 汎用データ API（エージェント向け / ブラウザ向け）
 個別 Artifact PWA（`/apps/<app_slug>/`）が専用 Lambda を都度書かずに DynamoDB（`PK = APP#<slug>, SK = DATA#<key>`）を読み書きするための共通エンドポイントです。
 

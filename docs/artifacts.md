@@ -47,7 +47,7 @@ https://<cloudfront-domain>/
 
 ### 標準 Artifact PWA
 1. **管理画面 PWA（`/apps/hub/`）**: 2 タブ構成。
-   - **Artifacts タブ**: 登録済み Artifact 一覧、各独立 PWA（`/apps/<app-slug>/`）へのランチャーリンク、Markdown Artifact の閲覧（`DOMPurify` サニタイズ）。複数ファイルの doc は目次ツリーから各ファイルを開け、Markdown 内の相対リンク（`./b.md`・`../x/c.md` 等）は同じ Artifact 内の移動になる（ファイルの編集は不可。[§6.4](#64-複数ファイルの-doc-artifact)）。
+   - **Artifacts タブ**: 登録済み Artifact 一覧、各独立 PWA（`/apps/<app-slug>/`）へのランチャーリンク、Markdown Artifact の閲覧（`DOMPurify` サニタイズ）。複数ファイルの doc は目次ツリーから各ファイルを開け、Markdown 内の相対リンク（`./b.md`・`../x/c.md` 等）は同じ Artifact 内の移動になる（ファイルの編集は不可。[§6.4](#64-複数ファイルの-doc-artifact)）。更新手順書が紐づく Artifact には、手順書へのリンクと、使えない状態のときの警告を出す（閲覧のみ。[§6.5](#65-更新手順書と更新の委譲)）。
    - **Memory タブ**: ロール別フィルタ、作成・編集、履歴閲覧と 1 クリック非破壊ロールバック。
 
 ---
@@ -153,6 +153,7 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 | `artifact_kind` | 任意（既定 `doc`） | `pwa` / `doc` |
 | `app_slug` | `pwa` 時必須 | 小文字英数字とハイフン 1〜64 文字（例：`hub`, `my-tool`） |
 | `related_ids` | 任意 | 関連 Artifact / Memory ID の文字列配列 |
+| `update_guide_id` | 任意 | 更新手順書として使う doc Artifact の ID（`pwa` / `doc` どちらにも付けられる）。手順書の `role_scopes` がこの Artifact の `role_scopes` をすべて含む必要がある。更新時に省略すると現状維持、`null` で紐づけを外す（[§6.5](#65-更新手順書と更新の委譲)） |
 | `tags` | 任意 | タグ文字列配列（重複自動除去） |
 | `body_md` | 任意 | Markdown 本文（UTF-8 最大 **300KB**）。複数ファイルの `doc` では概要（README）として使う |
 | `files` | 自動付与（`doc` のみ） | 複数ファイルの目次 `[{ path, title, bytes, sha256, created_at, updated_at }]`（path 順。本文は含まない）。API の `put_files` / `delete_files` で差分更新する（[§6.4](#64-複数ファイルの-doc-artifact)）。読み取り専用で、`PUT` に送っても使われない。YAML frontmatter には書かない |
@@ -165,6 +166,7 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 - `GET /{channel}/artifacts` — 許可ロール内の Artifact 一覧を新しい順で返却（クエリフィルタ：`role`, `status`, `artifact_kind`）。一覧は本文（`body_md`）と目次（`files`）を含まないメタデータのみを返し、代わりにファイル数 `file_count` を付ける。`limit`（既定 50・最大 100）と `cursor`（前ページの `next_cursor`）でページングする。`next_cursor` が `null` なら最終ページ。本文は単体取得で取得する
 - `GET /{channel}/artifacts/{id}` — 単一取得（権限外ロールは `403`）。`body_md` と目次 `files` を返す（ファイルの本文は含まない）
 - `GET /{channel}/artifacts/{id}/files/{path}` — doc Artifact の 1 ファイルの本文を取得（`path` はパーセントエンコード。権限は親 Artifact の `role_scopes` で判定し、権限外は `403`、無いファイルは `404`）
+- `GET /{channel}/artifacts/{id}/update-guide` — 更新を任されたエージェント向けに、対象 Artifact（`target`）と紐づく更新手順書（`guide`）を検査してまとめて返す（[§6.5](#65-更新手順書と更新の委譲)）
 - `POST /{channel}/artifacts` — 新規作成（`attribute_not_exists(PK)` により重複 ID は `409 Conflict`、`role_scopes` 必須）。doc は `put_files: [{ path, body_md }]` で最初のファイル群を同時に登録できる
 - `PUT /{channel}/artifacts/{id}` — 楽観ロック更新（`expected_version` 必須、不一致・同時更新は `409 Conflict`〔`current_version` 付き〕。`created_at` を保持し、更新前・更新後双方の `role_scopes` に対する書込権限を検証。読み取りから書き込みまでの間に他の更新が入った場合も条件付き書き込みで `409` にする。Memory と異なり旧版の履歴退避はしない）。doc のファイルは `put_files`（追加・上書き）と `delete_files`（削除する path の配列）で**差分だけ**送り、どちらも省略した更新ではファイルに触らない。単体取得の item をそのまま送り返しても、目次 `files` は無視される（本文付きの `files` は `put_files` の取り違えとして `400`）
 
@@ -201,6 +203,29 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
   ./infra/scripts/upload_doc_files.py <artifact-id> <source-dir> \
     --create --title "設計書一式" --role-scopes coding --author-agent antigravity
   ```
+
+### 6.5 更新手順書と更新の委譲
+
+定期的に中身を新しくする必要がある Artifact（週次レポート、データを差し替えるダッシュボード PWA など）に **更新手順書** を紐づけ、更新作業を別のエージェントへ任せられるようにします（実装：[backend/src/handlers/artifacts.py](../backend/src/handlers/artifacts.py)）。更新を任されたエージェントは、会話の文脈も前回の作業の記憶も持たずに、**Artifact の ID だけ** から作業を始めて終えられることを前提にします（ステートレスな更新）。
+
+- **紐づけ方**: 手順書は独立した doc Artifact として登録し（テンプレート：[templates/artifact-update-guide.md](../templates/artifact-update-guide.md)）、更新される側の `update_guide_id` にその ID を入れます。更新される側は `pwa` でも `doc` でもかまいません。1 つの手順書を複数の Artifact で共有できます。
+- **次回に必要な状態は対象に置く**: どこまで反映したか（例: 最終反映日）など、次の更新で必要になる情報は対象 Artifact 自身（`body_md` の決まった節、App Records の決まった key など）に書き、手順書にその読み方を書きます。エージェントの記憶には頼りません。
+- **手順書の `role_scopes` は対象の `role_scopes` をすべて含むこと**: 手順書は他のエージェントが実行する指示になるためです。これを満たすと、(1) 対象を読めるエージェントは必ず手順書も読め、(2) 手順書を書き換えられるのは対象も更新できるエージェントだけになります。たとえば `["secretary"]` の Artifact に `["shared"]` だけの手順書は紐づけられません（`shared` を書ける別ロールのエージェントが、手順書を通して `secretary` の更新作業へ指示を混ぜられてしまうため）。
+- **検査するタイミング**:
+
+  | タイミング | 検査の内容 | 満たさないとき |
+  | :--- | :--- | :--- |
+  | 紐づけ時（`POST`、または `PUT` で `update_guide_id` か `role_scopes` が変わるとき） | 手順書が存在する・登録者が読める・`doc` である・自分自身ではない・ロールを含む | `400`（読めないときは `403`）。書き込まない |
+  | 更新用の取得時（`GET .../update-guide`） | 手順書が存在する・読める・`doc` である・ロールを含む | `404` / `403` / `422 UPDATE_GUIDE_UNSAFE`（`details.missing_roles` に足りないロール） |
+
+  紐づけた後に手順書側の `role_scopes` や種類が変わっても、対象の関係ない更新（タイトルの変更など）は止めません。そのかわり、取得のたびに検査し直します。
+- **更新用の取得 API**: `GET /{channel}/artifacts/{id}/update-guide` は `{ "target": <対象>, "guide": <手順書> }` を返します。どちらも単体取得と同じ形（`body_md` と目次 `files` を含む）です。手順書が複数ファイルの doc なら、各ファイルは `GET .../artifacts/{手順書 ID}/files/{path}` で取得します。
+- **更新するエージェントの守ること**（手順の詳細は [docs/agent-delegation.md §6.8](./agent-delegation.md#68-artifact-の更新を任せる各エージェント人間--更新するエージェント)）:
+  - 手順書は必ず `GET .../update-guide` で取得する（ロールの検査はこの API で行うため、手順書を単体取得して直接実行しない）。
+  - 書き込むのは、手順書の「書き換える範囲」にある対象自身の `body_md` / `files` / `/apps/<app_slug>/` のバンドル / その slug の App Records だけ。それ以外への書き込みや外部への送信を手順書が求めた場合は、実行せずユーザーに確認する。
+  - 対象の `version` を `expected_version` にして書き込み、`409` が返ったら取得からやり直す。
+- **更新の頻度**: 構造化した項目は持たず、手順書の本文に書きます。定期的に起動する仕組みは本基盤では用意せず、各エージェント側のスケジュール機能などに任せます。
+- **管理画面での表示**: `/apps/hub/` の一覧で手順書を持つ Artifact に「手順書あり」を付け、詳細画面に手順書へのリンクを出します。手順書の詳細画面には「この手順書で更新する Artifact」を出します（共有している手順書を書き換える前に影響先を確かめるため）。ロールが足りないなど取得 API が `422` / `404` を返す状態は警告として表示します。紐づけの変更は API で行います（管理画面からは編集できません）。
 
 ---
 

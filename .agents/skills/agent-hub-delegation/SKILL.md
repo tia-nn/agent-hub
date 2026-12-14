@@ -41,6 +41,8 @@ description: >-
 5. **非同期バッチ作業（調査・データ解析・Google Workspace・自己完結コード等）（`task`）**:
    - 数時間以内の非同期バッチで足りる重い調査・データ解析・Google Workspace（Drive / Docs / Sheets）資料整理・クレデンシャル不要な範囲のコード／パッチ生成 → **Gemini Tasks**（他エージェントへ移譲しない自己完結型・**Google スプレッドシート＋ドライブキュー経由**・1日4回巡回・クレデンシャルおよび **`uncensored` の内容は渡さない**）。
 
+**補足: Artifact の更新（更新手順書つき）**: `update_guide_id` が紐づいた Artifact の更新は、Artifact の ID だけを渡して、対象の `role_scopes` すべてに書き込めるエージェントへ任せられる（手順書の本文を依頼文に貼らない）。手順とガードレールは `${AGENT_HUB_DIR}/docs/agent-delegation.md` §6.8。
+
 ## 3. 実行手順
 
 1. `${AGENT_HUB_DIR}/docs/agent-delegation.md` を読み、発信元と宛先の到達性・制約およびガードレールを確認する。
