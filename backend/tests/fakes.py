@@ -323,7 +323,7 @@ def make_agent_event(
     is_base64_encoded: bool = False,
 ) -> dict[str, Any]:
     """Lambda Authorizer 経由の HTTP API v2.0 イベントを生成する。"""
-    roles = ["shared", "coding"] if allowed_roles is None else allowed_roles
+    roles = ["shared"] if allowed_roles is None else allowed_roles
     apps = ["ideas"] if allowed_apps is None else allowed_apps
     lambda_ctx: dict[str, Any] = {
         "agent_name": agent_name,

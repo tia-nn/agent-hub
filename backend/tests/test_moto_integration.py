@@ -90,7 +90,7 @@ class MotoIntegrationTests(unittest.TestCase):
                         {
                             "name": "antigravity",
                             "sha256": hashlib.sha256(token.encode()).hexdigest(),
-                            "allowed_roles": ["shared", "coding"],
+                            "allowed_roles": ["shared"],
                             "allowed_apps": ["ideas"],
                         }
                     ]
@@ -129,7 +129,7 @@ class MotoIntegrationTests(unittest.TestCase):
                     "id": "mem-moto-001",
                     "title": "moto テスト方針",
                     "author_agent": "antigravity",
-                    "role_scopes": ["coding"],
+                    "role_scopes": ["shared"],
                     "tier": "core",
                     "body_md": "# initial",
                 },
@@ -148,7 +148,7 @@ class MotoIntegrationTests(unittest.TestCase):
                     "id": "mem-moto-001",
                     "title": "重複",
                     "author_agent": "antigravity",
-                    "role_scopes": ["coding"],
+                    "role_scopes": ["shared"],
                 },
             ),
         )
@@ -270,14 +270,14 @@ class MotoIntegrationTests(unittest.TestCase):
                     "id": "art-moto-001",
                     "title": "アイデアメモ PWA",
                     "author_agent": "antigravity",
-                    "role_scopes": ["coding"],
+                    "role_scopes": ["shared"],
                     "artifact_kind": "pwa",
                     "app_slug": "ideas",
                 },
             ),
         )
         self.assertEqual(code_art, 201)
-        self.assertEqual(body_art["item"]["role_scopes"], ["coding"])
+        self.assertEqual(body_art["item"]["role_scopes"], ["shared"])
         self.assertEqual(body_art["item"]["version"], 1)
 
         # 楽観ロック: 正しい expected_version で更新でき、古い版からの更新は条件式で 409
@@ -320,7 +320,7 @@ class MotoIntegrationTests(unittest.TestCase):
 
         # 一覧のカーソルページング（実 DynamoDB の Limit / ExclusiveStartKey 挙動で検証）
         for i in range(1, 5):
-            roles = ["uncensored"] if i == 2 else ["coding"]
+            roles = ["uncensored"] if i == 2 else ["shared"]
             code_c, _ = self._call_app(
                 ddb,
                 make_web_event(
@@ -346,7 +346,7 @@ class MotoIntegrationTests(unittest.TestCase):
             code_l, body_l = self._call_app(
                 ddb,
                 make_agent_event(
-                    "GET", "/agent/artifacts", query=query, allowed_roles=["coding"]
+                    "GET", "/agent/artifacts", query=query, allowed_roles=["shared"]
                 ),
             )
             self.assertEqual(code_l, 200)

@@ -21,7 +21,7 @@ class AuthorizerTests(unittest.TestCase):
                     {
                         "name": "antigravity",
                         "sha256": hashlib.sha256(self.coding_token.encode()).hexdigest(),
-                        "allowed_roles": ["shared", "coding"],
+                        "allowed_roles": ["shared"],
                         "allowed_apps": ["ideas"],
                         "deployable_apps": ["*"],
                     },
@@ -41,7 +41,7 @@ class AuthorizerTests(unittest.TestCase):
         res = authorizer.lambda_handler(event, None, ssm_client=self.ssm, now_fn=lambda: 1000.0)
         self.assertTrue(res["isAuthorized"])
         self.assertEqual(res["context"]["agent_name"], "antigravity")
-        self.assertEqual(json.loads(res["context"]["allowed_roles"]), ["shared", "coding"])
+        self.assertEqual(json.loads(res["context"]["allowed_roles"]), ["shared"])
         self.assertEqual(json.loads(res["context"]["allowed_apps"]), ["ideas"])
         self.assertEqual(json.loads(res["context"]["deployable_apps"]), ["*"])
 

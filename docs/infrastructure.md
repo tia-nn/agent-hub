@@ -209,7 +209,7 @@ aws cognito-idp admin-create-user \
    ./infra/scripts/deploy_pwa_api.py <app-slug> --delete
    ```
 2. **補助：AWS CLI 直接同期** — [infra/scripts/deploy_pwa.sh](../infra/scripts/deploy_pwa.sh)
-   - AWS CLI 権限のあるローカル環境から S3 へ直接 `aws s3 sync --delete --cache-control "no-cache"` と CloudFront Invalidation を行います（予約 slug `hub` のガードはないため、`hub` は指定しないこと）。
+   - AWS CLI 権限のあるローカル環境から S3 へ直接 `aws s3 sync --delete --cache-control "no-cache"` と CloudFront Invalidation を行います（予約 slug `hub` はスクリプト側で拒否）。
    ```bash
    ./infra/scripts/deploy_pwa.sh <app-slug> <source-dir> [--profile PROFILE] [--region ap-northeast-1] [--stack AgentHubStack]
    ```

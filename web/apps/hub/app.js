@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const ALL_ROLES = ["shared", "secretary", "coding", "uncensored"];
+  const ALL_ROLES = ["shared", "secretary", "uncensored"];
 
   const state = {
     activeTab: "artifacts",
@@ -746,6 +746,9 @@
         const slug = String(fd.get("app_slug") || "").trim();
         if (slug) {
           payload.app_slug = slug;
+        } else if (ctx.isEdit) {
+          // 編集時に空欄にされた場合は既存の app_slug を明示的に解除する
+          payload.app_slug = null;
         }
         if (ctx.isEdit) {
           // version 導入前の Artifact は version を持たないため、API と同じく 1 とみなす

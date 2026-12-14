@@ -48,7 +48,6 @@
 | **`uncensored`** | `uncensored`（OpenClaw ローカル〔LM Studio / Featherless AI〕）のみ。**他ロール・他エージェントへの持ち出し・移譲は一切禁止** | 創作の世界観・キャラ設定、表現制約緩和が要る思考実験、極秘相談の文脈 |
 
 - **タスク移譲への適用（越境ルール）**: 異なるロールへタスクを移譲する際は、移譲先ロールに許可されないスコープのデータは原則渡さず、必要な要件だけを抽象化（`shared` 相当）して渡します。`task`（Gemini Tasks）へは `uncensored`（および `local` / `credential`）を厳格に禁止し、`shared`・`secretary` のうちタスクに必要な範囲のみ渡してよいものとします。
-- ※AWS バックエンドの現行コードには移行前の `coding` スコープ定義が残存しています（順次 `shared` へ統合予定）。
 
 ```mermaid
 flowchart TB

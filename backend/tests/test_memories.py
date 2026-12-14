@@ -39,7 +39,7 @@ class MemoryApiTests(unittest.TestCase):
                     "author_agent": "antigravity",
                     "status": "active",
                     "sensitivity": "private_cloud",
-                    "role_scopes": ["coding"],
+                    "role_scopes": ["shared"],
                     "tier": "core",
                     "tags": ["coding"],
                     "body_md": "# v1",
@@ -58,7 +58,7 @@ class MemoryApiTests(unittest.TestCase):
                     "id": "mem-coding-001",
                     "title": "重複",
                     "author_agent": "antigravity",
-                    "role_scopes": ["coding"],
+                    "role_scopes": ["shared"],
                 },
             )
         )
@@ -162,23 +162,23 @@ class MemoryApiTests(unittest.TestCase):
             )
         )
 
-        # coding トークンでは shared のみ見え、secretary は除外される
+        # shared のみトークンでは shared のみ見え、secretary は除外される
         code_list, body_list = self._call(
             make_agent_event(
                 "GET",
                 "/agent/memories",
-                allowed_roles=["shared", "coding"],
+                allowed_roles=["shared"],
             )
         )
         self.assertEqual(code_list, 200)
         self.assertEqual([i["id"] for i in body_list["items"]], ["mem-shared-001"])
 
-        # coding トークンから secretary 単体 GET / PUT は 403
+        # shared のみトークンから secretary 単体 GET / PUT は 403
         code_get, _ = self._call(
             make_agent_event(
                 "GET",
                 "/agent/memories/mem-sec-001",
-                allowed_roles=["shared", "coding"],
+                allowed_roles=["shared"],
             )
         )
         self.assertEqual(code_get, 403)
@@ -188,7 +188,7 @@ class MemoryApiTests(unittest.TestCase):
                 "PUT",
                 "/agent/memories/mem-sec-001",
                 {"expected_version": 1, "title": "改ざん"},
-                allowed_roles=["shared", "coding"],
+                allowed_roles=["shared"],
             )
         )
         self.assertEqual(code_put, 403)
@@ -202,9 +202,9 @@ class MemoryApiTests(unittest.TestCase):
                     "id": "mem-uncensored-001",
                     "title": "極秘",
                     "author_agent": "antigravity",
-                    "role_scopes": ["coding", "uncensored"],
+                    "role_scopes": ["shared", "uncensored"],
                 },
-                allowed_roles=["shared", "coding"],
+                allowed_roles=["shared"],
             )
         )
         self.assertEqual(code_post_forbidden, 403)
@@ -219,7 +219,7 @@ class MemoryApiTests(unittest.TestCase):
                     "title": "不正な機密レベル",
                     "author_agent": "antigravity",
                     "sensitivity": "invalid_level",
-                    "role_scopes": ["coding"],
+                    "role_scopes": ["shared"],
                 },
             )
         )
@@ -237,7 +237,7 @@ class MemoryApiTests(unittest.TestCase):
                         "id": f"mem-page-{i:03d}",
                         "title": f"page {i}",
                         "author_agent": "user",
-                        "role_scopes": ["coding"],
+                        "role_scopes": ["shared"],
                         "tags": ["keep"] if i != 4 else ["skip"],
                         "body_md": "x" * 1000,
                     },

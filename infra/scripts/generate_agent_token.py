@@ -12,7 +12,7 @@ import json
 import secrets
 import sys
 
-VALID_ROLES = {"shared", "secretary", "coding", "uncensored"}
+VALID_ROLES = {"shared", "secretary", "uncensored"}
 
 
 def main() -> int:
@@ -23,7 +23,7 @@ def main() -> int:
     parser.add_argument(
         "--roles",
         required=True,
-        help="カンマ区切りの許可ロール（例: shared,coding）",
+        help="カンマ区切りの許可ロール（例: shared,secretary）",
     )
     parser.add_argument(
         "--apps",

@@ -100,7 +100,7 @@
 | `author_agent` | 空でない文字列（最大 128 文字、前後空白トリム） |
 | `status` | `"draft"` / `"active"` / `"archived"`（新規既定 `"active"`） |
 | `sensitivity` | `"public"` / `"private_cloud"` のみ（新規既定 `"private_cloud"`。`local` / `credential` 等は `400` 拒否） |
-| `role_scopes` | 1 件以上の配列（重複除去・順序維持）。現行実装の有効値: `"shared"`, `"secretary"`, `"coding"`, `"uncensored"`（※データ分類方針見直しにより `"coding"` は今後 `"shared"` へ統合予定） |
+| `role_scopes` | 1 件以上の配列（重複除去・順序維持）。有効値: `"shared"`, `"secretary"`, `"uncensored"`（`coding` は `shared` 扱い） |
 | `body_md` | 文字列、UTF-8 最大 **300KB（307,200 bytes）** |
 | `created_at` / `updated_at` | サーバー自動付与、UTC ISO 8601 形式（`YYYY-MM-DDTHH:MM:SSZ`） |
 

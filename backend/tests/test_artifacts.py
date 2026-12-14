@@ -70,7 +70,7 @@ class ArtifactApiTests(unittest.TestCase):
                     "id": "art-20261209-002",
                     "title": "壊れた PWA",
                     "author_agent": "antigravity",
-                    "role_scopes": ["coding"],
+                    "role_scopes": ["shared"],
                     "artifact_kind": "pwa",
                 },
             )
@@ -110,9 +110,9 @@ class ArtifactApiTests(unittest.TestCase):
             )
         )
 
-        # coding トークンからは一覧に出ず、単体 GET も 403
+        # shared のみトークンからは一覧に出ず、単体 GET も 403
         code_list, body_list = self._call(
-            make_agent_event("GET", "/agent/artifacts", allowed_roles=["shared", "coding"])
+            make_agent_event("GET", "/agent/artifacts", allowed_roles=["shared"])
         )
         self.assertEqual(code_list, 200)
         self.assertEqual(body_list["items"], [])
@@ -121,7 +121,7 @@ class ArtifactApiTests(unittest.TestCase):
             make_agent_event(
                 "GET",
                 "/agent/artifacts/art-uncensored-001",
-                allowed_roles=["shared", "coding"],
+                allowed_roles=["shared"],
             )
         )
         self.assertEqual(code_get, 403)
@@ -135,12 +135,27 @@ class ArtifactApiTests(unittest.TestCase):
                     "id": "art-invalid",
                     "title": "不正な機密レベル",
                     "author_agent": "antigravity",
-                    "role_scopes": ["coding"],
+                    "role_scopes": ["shared"],
                     "sensitivity": "invalid_level",
                 },
             )
         )
         self.assertEqual(code_invalid, 400)
+
+        # 廃止された role_scopes（coding）は 400
+        code_invalid_role, _ = self._call(
+            make_agent_event(
+                "POST",
+                "/agent/artifacts",
+                {
+                    "id": "art-invalid-role",
+                    "title": "廃止ロール",
+                    "author_agent": "antigravity",
+                    "role_scopes": ["coding"],
+                },
+            )
+        )
+        self.assertEqual(code_invalid_role, 400)
 
     def _create(self, item_id: str, roles: list[str], body_md: str = "# body") -> None:
         code, _ = self._call(
@@ -159,7 +174,7 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertEqual(code, 201)
 
     def test_update_requires_expected_version_and_detects_conflict(self) -> None:
-        self._create("art-lock-001", ["coding"])
+        self._create("art-lock-001", ["shared"])
 
         # expected_version 未指定は 400
         code_missing, _ = self._call(
@@ -191,7 +206,7 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertEqual(body_get["item"]["title"], "更新 1")
 
     def test_concurrent_role_change_between_read_and_write_is_rejected(self) -> None:
-        self._create("art-race-001", ["coding"])
+        self._create("art-race-001", ["shared"])
         original_put = self.ddb.put_item
 
         def put_with_interleaved_update(**kwargs):
@@ -216,8 +231,8 @@ class ArtifactApiTests(unittest.TestCase):
             make_agent_event(
                 "PUT",
                 "/agent/artifacts/art-race-001",
-                {"body_md": "coding からの上書き", "expected_version": 1},
-                allowed_roles=["shared", "coding"],
+                {"body_md": "shared からの上書き", "expected_version": 1},
+                allowed_roles=["shared"],
             )
         )
         self.assertEqual(code, 409)
@@ -226,7 +241,7 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertEqual(body_get["item"]["body_md"], "# body")
 
     def test_legacy_artifact_without_version_is_treated_as_version_1(self) -> None:
-        self._create("art-legacy-001", ["coding"])
+        self._create("art-legacy-001", ["shared"])
         key = ("ITEM#art-legacy-001", "META")
         del self.ddb.tables[self.table][key]["version"]
 
@@ -250,9 +265,9 @@ class ArtifactApiTests(unittest.TestCase):
         self.assertEqual(body["item"]["version"], 2)
 
     def test_list_omits_body_and_paginates_with_cursor(self) -> None:
-        # 新しい順: 006, 005, ... 001。uncensored のものは coding トークンから見えない
+        # 新しい順: 006, 005, ... 001。uncensored のものは shared トークンから見えない
         for i in range(1, 7):
-            roles = ["uncensored"] if i in (2, 5) else ["coding"]
+            roles = ["uncensored"] if i in (2, 5) else ["shared"]
             self._create(f"art-page-{i:03d}", roles)
 
         seen: list[str] = []
@@ -264,7 +279,7 @@ class ArtifactApiTests(unittest.TestCase):
                 query["cursor"] = cursor
             code, body = self._call(
                 make_agent_event(
-                    "GET", "/agent/artifacts", query=query, allowed_roles=["coding"]
+                    "GET", "/agent/artifacts", query=query, allowed_roles=["shared"]
                 )
             )
             self.assertEqual(code, 200)

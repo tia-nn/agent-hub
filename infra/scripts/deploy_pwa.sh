@@ -44,6 +44,11 @@ if ! [[ "$APP_SLUG" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]]; then
   exit 1
 fi
 
+if [ "$APP_SLUG" = "hub" ]; then
+  echo "エラー: システム予約アプリ 'hub' は個別デプロイできません（CDK デプロイを使用してください）。" >&2
+  exit 1
+fi
+
 if [ ! -d "$SOURCE_DIR" ]; then
   echo "エラー: ソースディレクトリが存在しません: $SOURCE_DIR" >&2
   exit 1

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-VALID_ROLES = {"shared", "secretary", "coding", "uncensored"}
+VALID_ROLES = {"shared", "secretary", "uncensored"}
 VALID_STATUSES = {"draft", "active", "archived"}
 VALID_SENSITIVITIES = {"public", "private_cloud"}
 VALID_TIERS = {"core", "on_demand"}
