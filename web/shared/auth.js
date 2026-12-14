@@ -9,6 +9,7 @@
   const DEFAULT_RETURN_PATH = "/apps/hub/";
 
   let cachedConfig = null;
+  let pendingSessionPromise = null;
 
   class AuthRequiredError extends Error {
     constructor(message) {
@@ -131,6 +132,69 @@
     return window.location.origin + "/auth/callback";
   }
 
+  /**
+   * 同一オリジン (/web/auth/session) 経由で /apps/* 保護用 CloudFront Signed Cookies を発行する。
+   */
+  async function ensureCloudFrontSession(accessToken) {
+    const config = await loadConfig();
+    if (!config.cloudfrontAuthEnabled) {
+      return null;
+    }
+    if (pendingSessionPromise) {
+      return pendingSessionPromise;
+    }
+    const token = accessToken || (await getValidAccessToken());
+    if (!token) {
+      throw new AuthRequiredError("ログインが必要です");
+    }
+
+    pendingSessionPromise = (async () => {
+      const res = await fetch("/web/auth/session", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+        },
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+
+      if (!res.ok) {
+        throw new Error(
+          "保護セッション (Signed Cookies) の確立に失敗しました (HTTP " + res.status + ")"
+        );
+      }
+      return res.json();
+    })();
+
+    try {
+      return await pendingSessionPromise;
+    } finally {
+      pendingSessionPromise = null;
+    }
+  }
+
+  /**
+   * 同一オリジン (/web/auth/session) 経由で CloudFront Signed Cookies を即時失効させる。
+   */
+  async function clearCloudFrontSession(accessToken) {
+    const config = await loadConfig();
+    if (!config.cloudfrontAuthEnabled || !accessToken) {
+      return;
+    }
+    try {
+      await fetch("/web/auth/session", {
+        method: "DELETE",
+        headers: {
+          Authorization: "Bearer " + accessToken,
+        },
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+    } catch (_) {
+      // ログアウト時は Cognito セッション破棄を優先し、通信失敗は握りつぶす
+    }
+  }
+
   async function login(returnPath) {
     const config = await loadConfig();
     const verifier = randomBase64Url(48);
@@ -202,11 +266,15 @@
     }
 
     const tokenData = await tokenRes.json();
-    saveTokens(tokenData, null);
+    const saved = saveTokens(tokenData, null);
+    if (config.cloudfrontAuthEnabled) {
+      await ensureCloudFrontSession(saved.access_token);
+    }
     return sanitizeReturnPath(rawReturnTo);
   }
 
-  async function refreshAccessToken() {
+  async function refreshAccessToken(options) {
+    const opts = options || {};
     const current = readTokens();
     if (!current || !current.refresh_token) {
       clearTokens();
@@ -234,17 +302,23 @@
 
     const tokenData = await res.json();
     const saved = saveTokens(tokenData, current.refresh_token);
+    if (config.cloudfrontAuthEnabled && !opts.skipCloudFrontRefresh) {
+      // リフレッシュ成功時に Signed Cookies の有効期限もバックグラウンドで延長する
+      ensureCloudFrontSession(saved.access_token).catch((err) => {
+        console.warn("CloudFront Signed Cookies の自動延長に失敗しました:", err);
+      });
+    }
     return saved.access_token;
   }
 
-  async function getValidAccessToken() {
+  async function getValidAccessToken(options) {
     const current = readTokens();
     if (!current) {
       return null;
     }
     // 有効期限 60 秒前を切っていればリフレッシュを試みる
     if (Date.now() + 60000 >= Number(current.expires_at || 0)) {
-      return refreshAccessToken();
+      return refreshAccessToken(options);
     }
     return current.access_token;
   }
@@ -317,11 +391,19 @@
   }
 
   async function logout() {
-    clearTokens();
     const config = await loadConfig();
+    // アクセストークンが期限切れの場合はリフレッシュしてから DELETE /web/auth/session を呼ぶ
+    const validToken = await getValidAccessToken({
+      skipCloudFrontRefresh: true,
+    }).catch(() => null);
+    await clearCloudFrontSession(validToken);
+    clearTokens();
+    const logoutPath = config.cloudfrontAuthEnabled
+      ? "/auth/login/"
+      : DEFAULT_RETURN_PATH;
     const params = new URLSearchParams({
       client_id: config.cognitoClientId,
-      logout_uri: window.location.origin + DEFAULT_RETURN_PATH,
+      logout_uri: window.location.origin + logoutPath,
     });
     window.location.assign(
       config.cognitoDomain + "/logout?" + params.toString()
@@ -335,6 +417,8 @@
     loadConfig: loadConfig,
     login: login,
     completeLogin: completeLogin,
+    ensureCloudFrontSession: ensureCloudFrontSession,
+    clearCloudFrontSession: clearCloudFrontSession,
     logout: logout,
     isLoggedIn: isLoggedIn,
     getValidAccessToken: getValidAccessToken,

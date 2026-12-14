@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { CfnOutput, Stack, StackProps } from "aws-cdk-lib";
+import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
 import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
 import { Construct } from "constructs";
 import { ApiConstruct } from "./constructs/api-construct";
@@ -12,6 +13,12 @@ export interface AgentHubStackProps extends StackProps {
   readonly tableName?: string;
   readonly cognitoDomainPrefix?: string;
   readonly agentTokensParamName?: string;
+  /** CloudFront Signed Cookies 検証用公開鍵 PEM（指定時のみ /apps/* を認証必須にする） */
+  readonly cloudfrontPublicKeyPem?: string;
+  /** CloudFront 署名用秘密鍵 PEM を格納する SSM パラメータ名 */
+  readonly cloudfrontSigningKeyParamName?: string;
+  /** CloudFront Signed Cookies の有効期限（秒・既定 30 日） */
+  readonly cloudfrontCookieTtlSeconds?: number;
 }
 
 /**
@@ -26,7 +33,20 @@ export class AgentHubStack extends Stack {
       tableName: props.tableName,
     });
 
-    const web = new WebConstruct(this, "Web");
+    const web = new WebConstruct(this, "Web", {
+      cloudfrontPublicKeyPem: props.cloudfrontPublicKeyPem,
+    });
+
+    // CloudFront -> ApiHttpApi -> CloudFront(CORS) の循環参照を避けるため、
+    // 同一オリジン専用の /web/auth/session 用 HttpApi（CORS 不要）を先に作成して CloudFront へ紐づける
+    const sessionHttpApi = web.cloudfrontAuthEnabled
+      ? new apigwv2.HttpApi(this, "SessionHttpApi", {
+          apiName: "agent-hub-session-http-api",
+        })
+      : undefined;
+    if (sessionHttpApi) {
+      web.addAuthSessionOrigin(sessionHttpApi.apiEndpoint);
+    }
 
     const auth = new AuthConstruct(this, "Auth", {
       distributionDomainName: web.distribution.distributionDomainName,
@@ -41,6 +61,10 @@ export class AgentHubStack extends Stack {
       webBucket: web.bucket,
       distribution: web.distribution,
       agentTokensParamName: props.agentTokensParamName,
+      cloudfrontKeyPairId: web.publicKey?.publicKeyId,
+      cloudfrontSigningKeyParamName: props.cloudfrontSigningKeyParamName,
+      cloudfrontCookieTtlSeconds: props.cloudfrontCookieTtlSeconds,
+      sessionHttpApi,
     });
 
     // フロントエンド公開設定は Git に直書きせず、デプロイ時に shared/config.json として生成配備する
@@ -50,6 +74,7 @@ export class AgentHubStack extends Stack {
         cognitoDomain: auth.cognitoDomainUrl,
         cognitoClientId: auth.userPoolClient.userPoolClientId,
         region: this.region,
+        cloudfrontAuthEnabled: web.cloudfrontAuthEnabled,
       }),
     ];
 
@@ -105,5 +130,19 @@ export class AgentHubStack extends Stack {
       value: api.agentTokensParamName,
       description: "エージェントトークン用 SSM パラメータ名",
     });
+    new CfnOutput(this, "CloudFrontAuthEnabled", {
+      value: String(web.cloudfrontAuthEnabled),
+      description: "/apps/* の CloudFront Signed Cookies 保護有効フラグ",
+    });
+    if (web.publicKey) {
+      new CfnOutput(this, "CloudFrontKeyPairId", {
+        value: web.publicKey.publicKeyId,
+        description: "CloudFront Signed Cookies 検証用 PublicKey ID",
+      });
+      new CfnOutput(this, "CloudFrontSigningKeyParamName", {
+        value: api.cloudfrontSigningKeyParamName,
+        description: "CloudFront 署名用秘密鍵 SSM パラメータ名",
+      });
+    }
   }
 }

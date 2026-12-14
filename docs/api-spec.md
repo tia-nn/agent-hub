@@ -33,10 +33,10 @@
 
 | S3 キープレフィックス | 公開 URL パス | デプロイ主体 | API（`ApiFunction`）の権限・保護 |
 | :--- | :--- | :--- | :--- |
-| `auth/callback/` | `/auth/callback` | CDK `BucketDeployment`（`web/`） | **操作不可**（IAM 非付与） |
-| `shared/auth.js`, `shared/vendor/` | `/shared/...` | CDK `BucketDeployment`（`web/`） | **操作不可**（IAM 非付与） |
+| `auth/login/`, `auth/callback/` | `/auth/login/`, `/auth/callback` | CDK `BucketDeployment`（`web/`） | **操作不可**（IAM 非付与・公開） |
+| `shared/auth.css`, `shared/auth.js`, `shared/vendor/` | `/shared/...` | CDK `BucketDeployment`（`web/`） | **操作不可**（IAM 非付与・公開） |
 | `shared/config.json` | `/shared/config.json` | CDK `BucketDeployment`（デプロイ時動的生成） | **操作不可**（IAM 非付与） |
-| `apps/hub/` | `/apps/hub/`（`/` もここへリライト） | CDK `BucketDeployment`（`web/`） | **書込・削除禁止**（アプリ層 `403` ＋ IAM 明示 `Deny` の多層防御。`GET` のみ `deployable_apps` 許可時可） |
+| `apps/hub/` | `/apps/hub/`（Signed Cookies 有効時は `/` から `302` リダイレクト） | CDK `BucketDeployment`（`web/`） | **書込・削除禁止**（アプリ層 `403` ＋ IAM 明示 `Deny` の多層防御。`GET` のみ `deployable_apps` 許可時可） |
 | `apps/<app_slug>/` | `/apps/<app_slug>/` | PWA バンドル API（`/{ch}/apps/{slug}/bundle`）または `deploy_pwa.sh` | `apps/*` のみ `ListBucket` / `GetObject` / `PutObject` / `DeleteObject`（`deployable_apps` 認可・`Cache-Control: no-cache`・更新/削除時 `/apps/<slug>/*` Invalidation）。CDK 側は `prune: false` で保護 |
 
 ---
@@ -111,6 +111,8 @@
 
 | カテゴリ            | メソッド           | パス                                     | チャネル            | 概要                                |
 | :-------------- | :------------- | :------------------------------------- | :-------------- | :-------------------------------- |
+| **ブラウザ認証セッション** | `POST`         | `/web/auth/session`                    | `web` のみ        | `/apps/*` 用 CloudFront Signed Cookies 発行（`Set-Cookie` 3種） |
+|                 | `DELETE`       | `/web/auth/session`                    | `web` のみ        | `/apps/*` 用 CloudFront Signed Cookies 即時失効（`Max-Age=0`） |
 | **Artifacts**   | `GET`          | `/{ch}/artifacts`                      | `web` / `agent` | Artifact 一覧取得（ページング、`body_md` 省略） |
 |                 | `POST`         | `/{ch}/artifacts`                      | `web` / `agent` | Artifact 新規作成（`version=1`）        |
 |                 | `GET`          | `/{ch}/artifacts/{id}`                 | `web` / `agent` | Artifact 単体取得（`body_md` 含む）       |

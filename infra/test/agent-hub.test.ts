@@ -174,3 +174,85 @@ describe("AgentHubStack", () => {
     });
   });
 });
+
+describe("AgentHubStack (CloudFront Signed Cookies 有効時)", () => {
+  let template: Template;
+
+  // テスト用のダミー RSA 公開鍵 PEM（構文確認のみ・実運用鍵ではない）
+  const dummyPublicKeyPem = [
+    "-----BEGIN PUBLIC KEY-----",
+    "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtestdummykeyforcdk01",
+    "-----END PUBLIC KEY-----",
+  ].join("\n");
+
+  beforeAll(() => {
+    const app = new cdk.App();
+    const stack = new AgentHubStack(app, "TestSignedCookiesStack", {
+      env: { account: "111122223333", region: "ap-northeast-1" },
+      cognitoDomainPrefix: "agent-hub-test-signed",
+      cloudfrontPublicKeyPem: dummyPublicKeyPem,
+    });
+    template = Template.fromStack(stack);
+  });
+
+  test("CloudFront PublicKey・KeyGroup と /apps/* の TrustedKeyGroups・403 カスタムエラーが構成されること", () => {
+    template.resourceCountIs("AWS::CloudFront::PublicKey", 1);
+    template.resourceCountIs("AWS::CloudFront::KeyGroup", 1);
+
+    template.hasResourceProperties("AWS::CloudFront::Distribution", {
+      DistributionConfig: {
+        CacheBehaviors: Match.arrayWith([
+          Match.objectLike({
+            PathPattern: "/apps/*",
+            TrustedKeyGroups: Match.arrayWith([
+              Match.objectLike({
+                Ref: Match.stringLikeRegexp("AppsSigningKeyGroup"),
+              }),
+            ]),
+          }),
+          Match.objectLike({
+            PathPattern: "/web/auth/session",
+          }),
+        ]),
+        CustomErrorResponses: Match.arrayWith([
+          Match.objectLike({
+            ErrorCode: 403,
+            ResponseCode: 403,
+            ResponsePagePath: "/auth/login/index.html",
+            ErrorCachingMinTTL: 0,
+          }),
+        ]),
+      },
+    });
+  });
+
+  test("API Lambda に CloudFront 署名用の環境変数と SSM 秘密鍵 GetParameter 権限が付与されること", () => {
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Handler: "app.lambda_handler",
+      Environment: {
+        Variables: Match.objectLike({
+          CLOUDFRONT_DOMAIN: Match.anyValue(),
+          CLOUDFRONT_KEY_PAIR_ID: Match.anyValue(),
+          CLOUDFRONT_SIGNING_KEY_PARAM_NAME: "/agent-hub/cloudfront-signing-key",
+          CLOUDFRONT_COOKIE_TTL_SECONDS: "2592000",
+        }),
+      },
+    });
+
+    template.hasResourceProperties("AWS::IAM::Policy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Action: "ssm:GetParameter",
+            Resource:
+              "arn:aws:ssm:ap-northeast-1:111122223333:parameter/agent-hub/cloudfront-signing-key",
+          }),
+        ]),
+      },
+    });
+
+    template.hasOutput("CloudFrontAuthEnabled", { Value: "true" });
+    template.hasOutput("CloudFrontKeyPairId", {});
+    template.hasOutput("CloudFrontSigningKeyParamName", {});
+  });
+});

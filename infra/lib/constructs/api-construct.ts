@@ -21,6 +21,14 @@ export interface ApiConstructProps {
   readonly distribution: cloudfront.IDistribution;
   /** エージェントトークン定義を格納する SSM Parameter Store 名 */
   readonly agentTokensParamName?: string;
+  /** CloudFront Signed Cookies 用の Key Pair ID（指定時のみ /web/auth/session が有効化） */
+  readonly cloudfrontKeyPairId?: string;
+  /** CloudFront 署名用秘密鍵 PEM を格納する SSM Parameter Store 名 */
+  readonly cloudfrontSigningKeyParamName?: string;
+  /** CloudFront Signed Cookies の有効期限（秒・既定 30 日） */
+  readonly cloudfrontCookieTtlSeconds?: number;
+  /** CloudFront 同一オリジン配下の /web/auth/session 用 HttpApi（循環参照回避のため外部注入） */
+  readonly sessionHttpApi?: apigwv2.HttpApi;
 }
 
 /**
@@ -31,6 +39,7 @@ export class ApiConstruct extends Construct {
   public readonly apiFunction: lambda.Function;
   public readonly authorizerFunction: lambda.Function;
   public readonly agentTokensParamName: string;
+  public readonly cloudfrontSigningKeyParamName: string;
 
   constructor(scope: Construct, id: string, props: ApiConstructProps) {
     super(scope, id);
@@ -38,6 +47,8 @@ export class ApiConstruct extends Construct {
     const stack = Stack.of(this);
     this.agentTokensParamName =
       props.agentTokensParamName ?? "/agent-hub/agent-tokens";
+    this.cloudfrontSigningKeyParamName =
+      props.cloudfrontSigningKeyParamName ?? "/agent-hub/cloudfront-signing-key";
 
     const backendSrcPath = path.join(__dirname, "../../../backend/src");
 
@@ -71,6 +82,17 @@ export class ApiConstruct extends Construct {
         AGENT_TOKENS_PARAM_NAME: this.agentTokensParamName,
         // API Gateway Authorizer キャッシュ（5分）＋ Authorizer Lambda 内キャッシュ（60秒）の合計最大値
         PERMISSION_CACHE_TTL_SECONDS: "360",
+        ...(props.cloudfrontKeyPairId
+          ? {
+              CLOUDFRONT_DOMAIN: props.distributionDomainName,
+              CLOUDFRONT_KEY_PAIR_ID: props.cloudfrontKeyPairId,
+              CLOUDFRONT_SIGNING_KEY_PARAM_NAME:
+                this.cloudfrontSigningKeyParamName,
+              CLOUDFRONT_COOKIE_TTL_SECONDS: String(
+                props.cloudfrontCookieTtlSeconds ?? 2592000
+              ),
+            }
+          : {}),
       },
     });
     props.table.grantReadWriteData(this.apiFunction);
@@ -136,6 +158,17 @@ export class ApiConstruct extends Construct {
         resources: [agentTokensParamArn],
       })
     );
+    if (props.cloudfrontKeyPairId) {
+      const normalizedSigningParam =
+        this.cloudfrontSigningKeyParamName.replace(/^\/+/, "");
+      const signingKeyParamArn = `arn:aws:ssm:${stack.region}:${stack.account}:parameter/${normalizedSigningParam}`;
+      this.apiFunction.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ["ssm:GetParameter"],
+          resources: [signingKeyParamArn],
+        })
+      );
+    }
     this.apiFunction.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"],
@@ -225,5 +258,26 @@ export class ApiConstruct extends Construct {
       integration: apiIntegration,
       authorizer: agentLambdaAuthorizer,
     });
+
+    // CloudFront 同一オリジン経由の Signed Cookies 発行・削除ルート（CORS 不要のため別 HttpApi へ分離）
+    if (props.sessionHttpApi) {
+      const sessionIntegration = new integrations.HttpLambdaIntegration(
+        "SessionLambdaIntegration",
+        this.apiFunction
+      );
+      const sessionJwtAuthorizer = new authorizers.HttpUserPoolAuthorizer(
+        "SessionCognitoAuthorizer",
+        props.userPool,
+        {
+          userPoolClients: [props.userPoolClient],
+        }
+      );
+      props.sessionHttpApi.addRoutes({
+        path: "/web/auth/session",
+        methods: [apigwv2.HttpMethod.POST, apigwv2.HttpMethod.DELETE],
+        integration: sessionIntegration,
+        authorizer: sessionJwtAuthorizer,
+      });
+    }
   }
 }

@@ -68,7 +68,10 @@ export class AuthConstruct extends Construct {
           cognito.OAuthScope.PROFILE,
         ],
         callbackUrls: [`https://${props.distributionDomainName}/auth/callback`],
-        logoutUrls: [`https://${props.distributionDomainName}/apps/hub/`],
+        logoutUrls: [
+          `https://${props.distributionDomainName}/auth/login/`,
+          `https://${props.distributionDomainName}/apps/hub/`,
+        ],
       },
       preventUserExistenceErrors: true,
     });

@@ -34,6 +34,7 @@ description: >-
 3. **独立 PWA の必須要件**:
    - 対象は Android / PC Chrome 等（**iOS 対象外**）。
    - 厳格 CSP（`script-src 'self'`）に適合させるため **`index.html` + `app.js` 分離構成（インライン `<script>` 禁止）** とし、Markdown 描画時は `DOMPurify` を通す。
+   - `/apps/*` が CloudFront Signed Cookies で保護されているため、`<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">` を必ず指定する。
 
 ## 3. 実行手順
 

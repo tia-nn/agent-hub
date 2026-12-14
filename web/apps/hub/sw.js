@@ -1,7 +1,7 @@
 /* /apps/hub/ 専用 Service Worker（アプリシェルのみ Network-First・API レスポンスは一切キャッシュしない） */
 "use strict";
 
-const CACHE_NAME = "agent-hub-shell-v2";
+const CACHE_NAME = "agent-hub-shell-v3";
 const SHELL_PATHS = [
   "/apps/hub/",
   "/apps/hub/index.html",

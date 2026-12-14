@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0f172a">
+  <title>ログイン - agent-hub</title>
+  <link rel="stylesheet" href="/shared/auth.css">
+</head>
+<body class="auth-body">
+  <main class="auth-card">
+    <div class="auth-brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <h1>agent-hub</h1>
+    </div>
+    <p id="login-status" class="auth-desc">
+      認証状態を確認しています...
+    </p>
+    <p id="login-target" class="auth-target" hidden></p>
+    <p id="login-error" class="error-text" hidden></p>
+    <div class="auth-actions">
+      <button id="btn-login-start" class="btn btn-primary" type="button" hidden>
+        Cognito でログイン
+      </button>
+      <a id="link-hub-fallback" class="btn btn-secondary" href="/apps/hub/" hidden>
+        管理画面へ戻る
+      </a>
+    </div>
+  </main>
+  <script src="/shared/auth.js" defer></script>
+  <script src="/auth/login/login.js" defer></script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 # 環境変数・秘密鍵・認証情報（万一ローカルに置かれた場合の誤コミット防止）
 .env
 .env.*
+!.env.example
 *.pem
 *.key
 *.secret

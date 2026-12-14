@@ -11,7 +11,14 @@ from common.auth_context import AuthContext, extract_auth_context
 from common.ddb import get_dynamodb_client
 from common.http import error_response
 from common.validation import ValidationError
-from handlers import app_bundles, app_records, artifacts, memories, permission_requests
+from handlers import (
+    app_bundles,
+    app_records,
+    artifacts,
+    auth_session,
+    memories,
+    permission_requests,
+)
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -39,6 +46,12 @@ def _dispatch(
 
     def _ssm() -> Any:
         return ssm_client or permission_requests.get_ssm_client()
+
+    if rest == ["auth", "session"] and channel == "web":
+        if method == "POST":
+            return auth_session.create_session(_ssm(), auth, now_fn)
+        if method == "DELETE":
+            return auth_session.delete_session(auth)
 
     if rest == ["memories"]:
         if method == "GET":

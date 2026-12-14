@@ -8,15 +8,27 @@ import json
 from typing import Any
 
 
-def json_response(status_code: int, body: dict[str, Any]) -> dict[str, Any]:
+def json_response(
+    status_code: int,
+    body: dict[str, Any],
+    cookies: list[str] | None = None,
+    extra_headers: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """JSON 形式の HTTP API v2.0 レスポンスを生成する。"""
-    return {
+    headers = {
+        "Content-Type": "application/json; charset=utf-8",
+    }
+    if extra_headers:
+        headers.update(extra_headers)
+
+    response: dict[str, Any] = {
         "statusCode": status_code,
-        "headers": {
-            "Content-Type": "application/json; charset=utf-8",
-        },
+        "headers": headers,
         "body": json.dumps(body, ensure_ascii=False),
     }
+    if cookies:
+        response["cookies"] = cookies
+    return response
 
 
 def error_response(

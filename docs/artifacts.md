@@ -24,13 +24,17 @@ Artifact は、エージェントや人間が作成する **調査結果・設�
 ```text
 https://<cloudfront-domain>/
 ├── auth/
+│   ├── login/                  # 公開ログイン入口（未認証・Cookie 期限切れ時の自動復帰・ログイン誘導）
 │   └── callback/               # 全 PWA 共通の Cognito PKCE ログインコールバック（1箇所集約）
 ├── shared/
-│   ├── auth.js                 # 全 PWA 共通の PKCE 認証・トークン管理・apiFetch クライアント
-│   ├── config.json             # CDK デプロイ時に動的生成（API URL / Cognito 設定）
+│   ├── auth.css                # 公開認証ページ共通スタイル
+│   ├── auth.js                 # 全 PWA 共通の PKCE 認証・Signed Cookies 管理・apiFetch クライアント
+│   ├── config.json             # CDK デプロイ時に動的生成（API URL / Cognito / Signed Cookies 設定）
 │   └── vendor/                 # セルフホスト済み marked / DOMPurify（外部 CDN 依存なし）
-└── apps/
-    ├── hub/                    # agent-hub 管理画面 Artifact（Artifacts / Memory 2タブ構成）
+├── web/
+│   └── auth/session            # CloudFront 同一オリジン経由の Signed Cookies 発行・削除（SessionHttpApi）
+└── apps/                       # CloudFront Signed Cookies（Trusted Key Group）で認証保護
+    ├── hub/                    # agent-hub 管理画面 Artifact（Artifacts / Memory / 権限 3タブ構成）
     │   ├── index.html
     │   ├── app.js
     │   ├── style.css
@@ -56,7 +60,9 @@ https://<cloudfront-domain>/
 
 全独立 PWA が同一 CloudFront オリジンを共有するため、1 つの PWA の脆弱性が管理画面を含む他 PWA へ波及しないよう、以下を必須要件としています。
 
-- **S3 に実データを置かない**: CloudFront 側では Basic 認証や Cookie リダイレクトを行わず（PWA の manifest / SW 更新が不安定になるのを防ぐため）、S3 には空のアプリシェルのみを配置し、全データを API Gateway（Cognito JWT / Lambda Authorizer）で保護します。
+- **静的ファイル保護（CloudFront Signed Cookies）**: `-c cloudfrontPublicKeyPath=...` で公開鍵を指定してデプロイすると、`/auth/*`・`/shared/*` のみを公開し、`/apps/*` 全体（`hub` を含む）を CloudFront Trusted Key Group（Signed Cookies 必須）で保護します。未認証・Cookie 期限切れ時の `403` は `/auth/login/index.html` を返し、リフレッシュトークンが残っていれば自動で Cookie を再発行して元の URL へ復帰します。
+  - **PWA マニフェスト要件**: `/apps/*` 配下の `manifest.webmanifest` に Cookie を送信させるため、各 PWA の `index.html` では `<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">` を必ず指定します。
+- **S3 に機密クレデンシャルを置かない**: CloudFront Signed Cookies で `/apps/*` の HTML/JS も認証保護できますが、運用データは引き続き API Gateway（Cognito JWT / Lambda Authorizer）経由で管理し、`credential` / `local` は S3 にも API にも置きません。
 - **厳格な CSP（CloudFront Response Headers Policy）**: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.execute-api.<region>.amazonaws.com https://*.auth.<region>.amazoncognito.com; object-src 'none'; frame-ancestors 'none'; base-uri 'self'` を強制します（HSTS 等のセキュリティヘッダー詳細は [docs/infrastructure.md](./infrastructure.md) 参照）。
   - **インライン `<script>` 禁止**: 各 PWA は必ず `index.html` + `app.js` の分離構成にします。
   - 外部 CDN スクリプトを使わず、`marked` / `DOMPurify` は `/shared/vendor/` でセルフホストします。

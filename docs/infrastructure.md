@@ -90,7 +90,8 @@ flowchart TB
   "apiBaseUrl": "<ApiBaseUrl>",
   "cognitoDomain": "<CognitoDomain>",
   "cognitoClientId": "<UserPoolClientId>",
-  "region": "<StackRegion>"
+  "region": "<StackRegion>",
+  "cloudfrontAuthEnabled": true
 }
 ```
 
@@ -113,11 +114,15 @@ flowchart TB
   - `Referrer-Policy: strict-origin-when-cross-origin`
   - `Strict-Transport-Security: max-age=31536000; includeSubDomains`
 
-### 3.2 CloudFront Function（URL リライト）
-S3 OAC（REST エンドポイント）はサブディレクトリの `index.html` を自動補完しないため、Viewer Request で以下をリライトします。
-- `/` または空文字 → `/apps/hub/index.html`
-- `/` 終端のパス（例：`/apps/hub/`）→ `<uri>index.html`
-- 拡張子 `.` を含まないパス（例：`/apps/hub`, `/auth/callback`）→ `<uri>/index.html`
+### 3.2 CloudFront Function（URL リライト）および `/apps/*` Signed Cookies 保護
+S3 OAC（REST エンドポイント）はサブディレクトリの `index.html` を自動補完しないため、Viewer Request でリライトします。
+
+- **CloudFront Signed Cookies 有効時（`-c cloudfrontPublicKeyPath=...` 指定デプロイ時）**:
+  - `defaultBehavior`（公開）: `/` は `302 /apps/hub/` へリダイレクトし、`/auth/*`・`/shared/*` のみ `index.html` 補完して配信（それ以外は `404` で遮断）。
+  - `/apps/*` Behavior（保護）: `TrustedKeyGroups` による Signed Cookies 検証通過後にサブディレクトリ `index.html` を補完。未認証・期限切れ時の `403` はカスタムエラー応答で公開ページ `/auth/login/index.html`（HTTP 403 維持・TTL 0）を返却。
+  - `/web/auth/session` Behavior: 循環参照を避けるため CORS 不要の専用 `SessionHttpApi` をオリジンとして紐づけ、同一オリジン上で `POST /web/auth/session`（Signed Cookies 発行・`Path=/apps/; HttpOnly; Secure; SameSite=Lax`・既定 30 日）および `DELETE /web/auth/session`（即時失効）を処理。
+- **CloudFront Signed Cookies 無効時（従来互換）**:
+  - `/` → `/apps/hub/index.html`、`/` 終端や拡張子なしパスへ `index.html` を補完。
 
 ### 3.3 IAM 最小権限・多層防御
 - **`ApiFunction`**:
@@ -149,21 +154,32 @@ S3 OAC（REST エンドポイント）はサブディレクトリの `index.html
 | `CognitoDomain` | Cognito Hosted UI ベース URL |
 | `TableName` | DynamoDB テーブル名（既定 `agent-hub-items`） |
 | `AgentTokensParamName` | エージェントトークン格納先 SSM パラメータ名（既定 `/agent-hub/agent-tokens`） |
+| `CloudFrontAuthEnabled` | `/apps/*` の CloudFront Signed Cookies 保護が有効かどうか（`true` / `false`） |
+| `CloudFrontKeyPairId` | CloudFront PublicKey ID（Signed Cookies 有効時のみ出力） |
+| `CloudFrontSigningKeyParamName` | CloudFront 署名用秘密鍵 SSM パラメータ名（Signed Cookies 有効時のみ出力・既定 `/agent-hub/cloudfront-signing-key`） |
 
 ---
 
 ## 5. デプロイ・運用手順
 
-### 5.1 CDK テスト・synth・deploy
+### 5.1 CDK テスト・synth・deploy（`/apps/*` Signed Cookies 保護有効化）
+`/apps/*` の静的ファイル（HTML/JS/CSS/manifest 等）に CloudFront Signed Cookies 認証をかける場合は、初回のみ RSA-2048 鍵ペアを生成して秘密鍵を SSM Parameter Store（`SecureString`）へ登録し、公開鍵ファイルパスを `-c cloudfrontPublicKeyPath=...` で渡してデプロイします（`*.pem` は `.gitignore` 対象）。
+
 ```bash
+# 1. 初回のみ: RSA-2048 鍵ペア生成＋秘密鍵を SSM (/agent-hub/cloudfront-signing-key) へ登録
+python3 infra/scripts/setup_cloudfront_signing_key.py
+
+# 2. CDK テスト・synth・deploy
 cd infra
 npm ci
 npm test
-npx cdk synth
-# 初回・更新デプロイ（cognitoDomainPrefix を固定したい場合は -c で指定）
-npx cdk deploy -c cognitoDomainPrefix=<unique-prefix>
+npx cdk synth -c cloudfrontPublicKeyPath=.local/cloudfront-public-key.pem
+npx cdk deploy \
+  -c cognitoDomainPrefix=<unique-prefix> \
+  -c cloudfrontPublicKeyPath=.local/cloudfront-public-key.pem
 ```
-- `infra/test/agent-hub.test.ts` の Assertions テストで、Cognito セルフサインアップ無効・S3 パブリックアクセスブロック・厳格 CSP・CORS 非ワイルドカード・ログ 14 日保持・`prune: false`・`hub` 明示 Deny を自動検証します。
+- `infra/bin/agent-hub.ts` は `-c cloudfrontPublicKeyPath`（または `-c cloudfrontPublicKeyPem` / 環境変数 `CLOUDFRONT_PUBLIC_KEY_PATH`）が未指定の場合にエラーで停止し、付け忘れによる `/apps/*` 認証解除を防止します。また、`cognitoDomainPrefix` も環境変数 `COGNITO_DOMAIN_PREFIX` で指定できます（`-c` 指定が優先）。
+- `infra/test/agent-hub.test.ts` の Assertions テストで、Cognito セルフサインアップ無効・S3 パブリックアクセスブロック・厳格 CSP・CORS 非ワイルドカード・ログ 14 日保持・`prune: false`・`hub` 明示 Deny に加え、Signed Cookies 有効時の PublicKey / KeyGroup・`/apps/*` 保護・403 カスタムエラー応答・SSM 秘密鍵最小権限を自動検証します。
 
 ### 5.2 初回 Cognito ユーザー作成（自分専用 1 アカウント）
 セルフサインアップは無効化されているため、AWS CLI の管理者コマンドでユーザーを作成します。初回ログイン時にパスワード変更と TOTP（認証アプリ）設定を求められます。
