@@ -401,6 +401,90 @@ class MotoIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(code_del_again, 404)
 
+    def test_doc_artifact_files_with_real_dynamodb(self) -> None:
+        ddb = boto3.client("dynamodb", **_AWS_KWARGS)
+        _create_table(ddb)
+
+        # 1. ファイル付きで作成（META と子アイテムを 1 トランザクションで書き込む）
+        code1, body1 = self._call_app(
+            ddb,
+            make_agent_event(
+                "POST",
+                "/agent/artifacts",
+                {
+                    "id": "art-moto-docs",
+                    "title": "moto 設計書セット",
+                    "author_agent": "antigravity",
+                    "role_scopes": ["coding"],
+                    "put_files": [
+                        {"path": "a.md", "body_md": "# A"},
+                        {"path": "設計/b.md", "body_md": "# B"},
+                    ],
+                },
+            ),
+        )
+        self.assertEqual(code1, 201)
+        self.assertEqual([f["path"] for f in body1["item"]["files"]], ["a.md", "設計/b.md"])
+
+        # 2. 差分更新（追加 + 削除）
+        code2, body2 = self._call_app(
+            ddb,
+            make_agent_event(
+                "PUT",
+                "/agent/artifacts/art-moto-docs",
+                {
+                    "expected_version": 1,
+                    "put_files": [{"path": "c.md", "body_md": "# C"}],
+                    "delete_files": ["a.md"],
+                },
+            ),
+        )
+        self.assertEqual(code2, 200)
+        self.assertEqual([f["path"] for f in body2["item"]["files"]], ["c.md", "設計/b.md"])
+        res = ddb.query(
+            TableName=_TABLE_NAME,
+            KeyConditionExpression="PK = :pk AND begins_with(SK, :prefix)",
+            ExpressionAttributeValues={
+                ":pk": {"S": "ITEM#art-moto-docs"},
+                ":prefix": {"S": "FILE#"},
+            },
+        )
+        self.assertEqual(
+            sorted(from_ddb_item(i)["path"] for i in res["Items"]), ["c.md", "設計/b.md"]
+        )
+
+        # 3. 古い version でのファイル変更はトランザクションごと取り消され 409 になる
+        code3, _ = self._call_app(
+            ddb,
+            make_agent_event(
+                "PUT",
+                "/agent/artifacts/art-moto-docs",
+                {
+                    "expected_version": 1,
+                    "put_files": [{"path": "d.md", "body_md": "# D"}],
+                },
+            ),
+        )
+        self.assertEqual(code3, 409)
+        missing = ddb.get_item(
+            TableName=_TABLE_NAME,
+            Key=to_ddb_item({"PK": "ITEM#art-moto-docs", "SK": "FILE#d.md"}),
+        )
+        self.assertNotIn("Item", missing)
+
+        # 4. ファイル単体取得と一覧のファイル数
+        code4, body4 = self._call_app(
+            ddb,
+            make_agent_event(
+                "GET", "/agent/artifacts/art-moto-docs/files/%E8%A8%AD%E8%A8%88/b.md"
+            ),
+        )
+        self.assertEqual(code4, 200)
+        self.assertEqual(body4["item"]["body_md"], "# B")
+        code5, body5 = self._call_app(ddb, make_agent_event("GET", "/agent/artifacts"))
+        self.assertEqual(code5, 200)
+        self.assertEqual([i["file_count"] for i in body5["items"]], [2])
+
     def test_app_bundles_with_real_s3(self) -> None:
         s3 = boto3.client("s3", **_AWS_KWARGS)
         cf = InMemoryCloudFrontClient()

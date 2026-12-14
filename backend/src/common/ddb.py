@@ -91,6 +91,31 @@ def from_ddb_item(item: dict[str, dict[str, Any]]) -> dict[str, Any]:
     return {k: from_ddb_value(v) for k, v in item.items()}
 
 
+def estimate_value_size(val: Any) -> int:
+    """DynamoDB の属性値サイズ（バイト）を概算する（上限判定用にやや大きめに見積もる）。"""
+    if val is None or isinstance(val, bool):
+        return 1
+    if isinstance(val, (int, float)):
+        return len(str(val)) + 1
+    if isinstance(val, str):
+        return len(val.encode("utf-8"))
+    if isinstance(val, list):
+        return 3 + sum(1 + estimate_value_size(item) for item in val)
+    if isinstance(val, dict):
+        return 3 + sum(
+            len(str(k).encode("utf-8")) + 1 + estimate_value_size(v)
+            for k, v in val.items()
+        )
+    raise TypeError(f"DynamoDB で未対応の型です: {type(val).__name__}")
+
+
+def estimate_item_size(mapping: dict[str, Any]) -> int:
+    """アイテム全体のサイズ（属性名 + 属性値）を概算する。"""
+    return sum(
+        len(str(k).encode("utf-8")) + estimate_value_size(v) for k, v in mapping.items()
+    )
+
+
 def get_error_code(exc: Exception) -> str:
     """AWS クライアント例外からエラーコード文字列を抽出する。"""
     response = getattr(exc, "response", None)
@@ -115,3 +140,14 @@ def is_conditional_check_failed(exc: Exception) -> bool:
             for r in reasons
         )
     return False
+
+
+def is_transaction_conflict(exc: Exception) -> bool:
+    """同じアイテムへの別トランザクションと衝突して取り消されたかを判定する。"""
+    if get_error_code(exc) != "TransactionCanceledException":
+        return False
+    response = getattr(exc, "response", {})
+    reasons = response.get("CancellationReasons", [])
+    return any(
+        isinstance(r, dict) and r.get("Code") == "TransactionConflict" for r in reasons
+    )

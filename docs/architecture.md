@@ -208,16 +208,17 @@ DynamoDB は **1 アイテム最大 400KB**（日本語 Markdown でおおよそ
 - **テーブル名**: `agent-hub-items`
 - **キー設計**:
   - **最新アイテム（Artifacts / Memory）**: `PK = ITEM#<id>`, `SK = META`
+  - **doc Artifact のファイル本文（複数ファイル対応）**: `PK = ITEM#<id>`, `SK = FILE#<path>`（目次は `META` の `files` 属性。権限は `META` の `role_scopes` で判定）
   - **Memory 更新履歴スナップショット（ロールバック用）**: `PK = ITEM#<id>`, `SK = VER#<6桁ゼロ埋め>`（例：`VER#000001`、辞書順ソート保証のためゼロ埋め必須）。**`ttl` 属性を付与し、退避から約 3 ヶ月（90 日）後に DynamoDB TTL で自動削除** する。
   - **個別 Artifact PWA 汎用データ領域**: `PK = APP#<app_slug>`, `SK = DATA#<key>`
   - **GSI1（疎インデックス・最新アイテム一覧用）**: `GSI1PK = TYPE#<artifact|memory>`, `GSI1SK = <updated_at>#<id>`
-    - ※`GSI1PK` / `GSI1SK` は **`SK = META` のアイテムにのみ付与** し、過去履歴（`VER#`）やアプリデータ（`APP#`）を一覧クエリに混入させない。
+    - ※`GSI1PK` / `GSI1SK` は **`SK = META` のアイテムにのみ付与** し、過去履歴（`VER#`）・doc Artifact のファイル本文（`FILE#`）・アプリデータ（`APP#`）を一覧クエリに混入させない。
 - **更新トランザクションと API エンドポイント分離**:
   - **Memory 新規作成**: `POST /agent/memories`（サーバ側で `version = 1` を採番し、`attribute_not_exists(PK)` 条件付きで誤上書きを防止）
   - **Memory 更新**: `PUT /agent/memories/{id}`（リクエストに `expected_version` 必須。`TransactWriteItems` を用いて「`SK = META` の条件付き楽観ロック更新（`version = :expected` → `:expected + 1`、競合時は `409 Conflict`）」と「旧版の `SK = VER#<6桁>`（`ttl = now + 90日`）退避」をアトミック実行）
   - **Memory 非破壊ロールバック**: `POST /web/memories/{id}/rollback`（指定バージョンの内容を取り出し、現在版を `VER#` へ退避したうえで `version + 1` の新版として復元）
-  - **Artifact 新規作成 / 更新**: `POST /agent/artifacts`（新規作成、`version = 1`、`attribute_not_exists(PK)`）と `PUT /agent/artifacts/{id}`（`expected_version` 必須の条件付き楽観ロック更新、競合時は `409 Conflict`。履歴退避なし）に分離。
-  - **一覧取得**: `GET /{channel}/memories`・`GET /{channel}/artifacts` は Lambda のレスポンス上限（6MB）を超えないよう本文（`body_md`）を省いたメタデータのみを返し、`limit`（既定 50・最大 100）と不透明な `cursor`（最後に返したアイテムのキー）でページングする。
+  - **Artifact 新規作成 / 更新**: `POST /agent/artifacts`（新規作成、`version = 1`、`attribute_not_exists(PK)`）と `PUT /agent/artifacts/{id}`（`expected_version` 必須の条件付き楽観ロック更新、競合時は `409 Conflict`。履歴退避なし）に分離。doc Artifact の複数ファイルは `put_files` / `delete_files` で差分だけ送り（`files` は読み取り専用の目次）、`META` と `FILE#` 子アイテムを 1 回の `TransactWriteItems` で書き込む（本文は `GET /{channel}/artifacts/{id}/files/{path}`。詳細は [docs/artifacts.md §6.4](./artifacts.md#64-複数ファイルの-doc-artifact)）。
+  - **一覧取得**: `GET /{channel}/memories`・`GET /{channel}/artifacts` は Lambda のレスポンス上限（6MB）を超えないよう本文（`body_md`）と doc Artifact の目次（`files`。代わりに `file_count`）を省いたメタデータのみを返し、`limit`（既定 50・最大 100）と不透明な `cursor`（最後に返したアイテムのキー）でページングする。
 - **主要属性（`ITEM#<id>` / `META`）**:
   - `id`（例：`art-20261209-001`, `mem-profile-001`）
   - `type`（`artifact` / `memory`）
@@ -225,7 +226,7 @@ DynamoDB は **1 アイテム最大 400KB**（日本語 Markdown でおおよそ
   - `role_scopes`（**Memory・Artifact とも必須**〔うっかり全ロール共有を防止〕: `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]`。※`task` は AWS 非接続のため対象外）
   - `author_agent`, `tags`（List/Set）, `created_at`, `updated_at`（ISO 8601）
   - **Memory 用属性**: `tier`（`core` / `on_demand`）, `version`（楽観ロック用整数）
-  - **Artifact 用属性**: `version`（楽観ロック用整数）, `artifact_kind`（`pwa` / `doc`）, `app_slug`（`pwa` 時の `/apps/<app_slug>/` 識別子）, `related_ids`（関連 Artifact/Memory ID 配列）
+  - **Artifact 用属性**: `version`（楽観ロック用整数）, `artifact_kind`（`pwa` / `doc`）, `app_slug`（`pwa` 時の `/apps/<app_slug>/` 識別子）, `related_ids`（関連 Artifact/Memory ID 配列）, `files`（`doc` の複数ファイルの目次。自動付与）
 - **将来の拡張方針**: 本文が 400KB に近づくケースや画像添付が必要になった場合は、S3 の非公開プレフィックスへ本文/ファイルを退避し、DynamoDB 属性に `s3_key` 参照を追加する。
 
 ### 4.4 「1 Artifact = 1 独立 PWA」配信設計とセキュリティ
@@ -267,7 +268,7 @@ https://<cloudfront-domain>/
   - ブラウザ向け（Cognito JWT 保護）: `/web/apps/{slug}/records`・`/web/apps/{slug}/records/{key}`
   - エージェント向け（Bearer トークン + `allowed_apps` 検証）: `/agent/apps/{slug}/records`・`/agent/apps/{slug}/records/{key}`
 - **管理画面 Artifact（`/apps/hub/`）の 2タブ構成**:
-  1. **Artifacts タブ**: 登録済み Artifact 一覧、各独立 PWA（`/apps/<app-slug>/`）へのランチャーリンク、Markdown Artifact 閲覧
+  1. **Artifacts タブ**: 登録済み Artifact 一覧、各独立 PWA（`/apps/<app-slug>/`）へのランチャーリンク、Markdown Artifact 閲覧（複数ファイルの doc は目次ツリーで閲覧のみ）
   2. **Memory タブ**: ロール別フィルタ（`shared` / `secretary` / `coding` / `uncensored`）、作成・編集、**直近更新（TTL 90日以内）の履歴閲覧と 1 クリック非破壊ロールバック**
 
 #### PWA セキュリティ・キャッシュ要件
@@ -351,7 +352,7 @@ https://<cloudfront-domain>/
 | `role_scopes` | 必須 | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]`（Memory・Artifact とも明示指定必須。※`task` は AWS 非接続のため対象外） |
 | `tier` | memory 任意 | `core`（常時読込） / `on_demand`（必要時のみ読込） |
 | `version` | memory 推奨 | 整数（`1, 2, 3...` 楽観ロック・履歴管理用） |
-| `artifact_kind` | artifact 推奨 | `pwa`（軽量独立 PWA） / `doc`（Markdown 成果物） |
+| `artifact_kind` | artifact 推奨 | `pwa`（軽量独立 PWA） / `doc`（Markdown 成果物。複数の `.md` ファイルを 1 セットとして持てる） |
 | `app_slug` | pwa 時必須 | `/apps/<app_slug>/` に対応するスラッグ（例：`hub`, `my-tool`） |
 | `related_ids` | 任意 | 関連 Artifact / Memory ID の配列 |
 | `tags` | 任意 | 配列（例：`[architecture, aws]`） |
