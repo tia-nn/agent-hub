@@ -15,10 +15,7 @@ import zipfile
 
 from common.auth_context import AuthContext
 from common.http import error_response, get_query_params, json_response, parse_json_body
-from common.validation import ValidationError, validate_slug
-
-# 基盤管理下の PWA は CDK デプロイ専用とし、API 経由の上書き・削除を禁止する
-RESERVED_APP_SLUGS = frozenset({"hub"})
+from common.validation import RESERVED_APP_SLUGS, ValidationError, validate_slug
 
 MAX_BUNDLE_FILES = 50
 MAX_BUNDLE_TOTAL_BYTES = 4 * 1024 * 1024  # 4 MiB（Lambda 同期ペイロード 6MB 上限に余白確保）

@@ -221,6 +221,31 @@ curl -sS --max-time 15 \
 
 ---
 
+### 2.6 アプリ権限リクエスト（`allowed_apps` / `deployable_apps`）
+
+新規アプリのレコード API や PWA バンドル API に `403 FORBIDDEN` となった場合、エージェントから権限を要求し、ユーザーが管理画面（`/apps/hub/` の「権限」タブ）で承認できます（承認後、SSM 更新がエージェント側へ反映されるまで最大約 6 分）。
+
+```bash
+# 新規アプリへの allowed_apps / deployable_apps 権限を要求する
+jq -n \
+  --arg slug "habit-tracker" \
+  --arg reason "新規習慣トラッカー PWA のデータ保存とデプロイのため" \
+  '{
+    app_slug: $slug,
+    permissions: ["allowed_apps", "deployable_apps"],
+    reason: $reason
+  }' | curl -sS -X POST "${AGENT_HUB_API_BASE_URL}/agent/permission-requests" \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d @-
+
+# 自エージェントの権限リクエスト一覧・ステータスを確認する
+curl -sS "${AGENT_HUB_API_BASE_URL}/agent/permission-requests?status=pending" \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" | jq .
+```
+
+---
+
 ## 3. OpenClaw（ローカル）同期 CLI 呼び出し
 
 > [!IMPORTANT]

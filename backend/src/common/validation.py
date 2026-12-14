@@ -10,6 +10,9 @@ VALID_STATUSES = {"draft", "active", "archived"}
 VALID_SENSITIVITIES = {"public", "private_cloud"}
 VALID_TIERS = {"core", "on_demand"}
 VALID_ARTIFACT_KINDS = {"pwa", "doc"}
+VALID_APP_PERMISSIONS = {"allowed_apps", "deployable_apps"}
+VALID_PERMISSION_REQUEST_STATUSES = {"pending", "approved", "rejected"}
+RESERVED_APP_SLUGS = frozenset({"hub"})
 
 # DynamoDB 単一アイテム上限 400KB に対してメタデータ分の余白を確保する
 MAX_BODY_BYTES = 300 * 1024
@@ -174,3 +177,68 @@ def validate_body_md(value: Any, default: str = "") -> str:
             f"body_md のサイズが上限（{MAX_BODY_BYTES} bytes）を超えています"
         )
     return value
+
+
+def validate_optional_str(
+    value: Any, field_name: str, max_len: int = 1000, default: str = ""
+) -> str:
+    """任意文字列の型と最大文字数を検証する。"""
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        raise ValidationError(f"{field_name} は文字列で指定してください")
+    cleaned = value.strip()
+    if len(cleaned) > max_len:
+        raise ValidationError(f"{field_name} は {max_len} 文字以内で指定してください")
+    return cleaned
+
+
+def validate_app_permissions(
+    value: Any, default: list[str] | None = None
+) -> list[str]:
+    """要求・承認するアプリ権限種別配列（重複除去・順序維持）を検証する。"""
+    if value is None:
+        if default is not None:
+            return list(default)
+        raise ValidationError("permissions は必須です")
+    if not isinstance(value, list) or len(value) == 0:
+        raise ValidationError("permissions は 1 件以上の配列で指定してください")
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for perm in value:
+        if not isinstance(perm, str) or perm not in VALID_APP_PERMISSIONS:
+            raise ValidationError(
+                f"permissions に不正な権限が含まれています: {perm}"
+                f"（有効値: {sorted(VALID_APP_PERMISSIONS)}）"
+            )
+        if perm not in seen:
+            seen.add(perm)
+            normalized.append(perm)
+    return normalized
+
+
+def validate_app_slug_list(
+    value: Any, field_name: str, allow_wildcard: bool = True
+) -> list[str]:
+    """エージェント権限用のアプリスラッグ配列（'*' または有効な slug）を検証する。"""
+    if not isinstance(value, list):
+        raise ValidationError(f"{field_name} は配列で指定してください")
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            raise ValidationError(f"{field_name} の各要素は空でない文字列にしてください")
+        cleaned = item.strip()
+        if cleaned == "*":
+            if not allow_wildcard:
+                raise ValidationError(f"{field_name} に '*' は指定できません")
+        else:
+            cleaned = validate_slug(cleaned)
+            if cleaned in RESERVED_APP_SLUGS:
+                raise ValidationError(
+                    f"予約スラッグ '{cleaned}' は {field_name} に指定できません"
+                )
+        if cleaned not in seen:
+            seen.add(cleaned)
+            normalized.append(cleaned)
+    return normalized

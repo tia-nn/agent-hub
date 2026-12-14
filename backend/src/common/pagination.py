@@ -41,7 +41,9 @@ def encode_cursor(item: dict[str, Any]) -> str:
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
-def decode_cursor(cursor: str, gsi1pk: str) -> dict[str, Any]:
+def decode_cursor(
+    cursor: str, gsi1pk: str, pk_prefix: str = "ITEM#"
+) -> dict[str, Any]:
     """カーソルを検証し、DynamoDB の ExclusiveStartKey 形式へ戻す。"""
     try:
         padded = cursor + "=" * (-len(cursor) % 4)
@@ -56,7 +58,7 @@ def decode_cursor(cursor: str, gsi1pk: str) -> dict[str, Any]:
         # 別種別のパーティションや履歴レコードを起点にした読み出しを防ぐ
         or payload["GSI1PK"] != gsi1pk
         or payload["SK"] != "META"
-        or not payload["PK"].startswith("ITEM#")
+        or not payload["PK"].startswith(pk_prefix)
     ):
         raise ValidationError("cursor の形式が不正です")
     return to_ddb_item(payload)
@@ -69,6 +71,7 @@ def query_type_index_page(
     predicate: Callable[[dict[str, Any]], bool],
     limit: int,
     cursor: str | None,
+    pk_prefix: str = "ITEM#",
 ) -> tuple[list[dict[str, Any]], str | None]:
     """GSI1 の TYPE#<type_name> を新しい順に走査し、条件に合う最大 limit 件と次カーソルを返す。
 
@@ -76,7 +79,7 @@ def query_type_index_page(
     「最後に返したアイテムのキー」をカーソルにして、取りこぼしなく続きから読めるようにする。
     """
     gsi1pk = f"TYPE#{type_name}"
-    start_key = decode_cursor(cursor, gsi1pk) if cursor else None
+    start_key = decode_cursor(cursor, gsi1pk, pk_prefix=pk_prefix) if cursor else None
 
     items: list[dict[str, Any]] = []
     last_included: dict[str, Any] | None = None

@@ -20,6 +20,7 @@
 | **Memory（最新）** | `ITEM#<id>` | `META` | `TYPE#memory` | `<updated_at>#<id>` | `version` 楽観ロック |
 | **Memory 更新履歴** | `ITEM#<id>` | `VER#<6桁ゼロ埋め>` | （付与しない） | （付与しない） | `ttl = archived_epoch + 90日 (7,776,000秒)`、`archived_at` 付与。GSI1 を付けず一覧混入を防止 |
 | **アプリ汎用レコード** | `APP#<app_slug>` | `DATA#<key>` | （付与しない） | （付与しない） | `PK` 直接 Query。予約キー（`PK`/`SK`/`GSI1*`/`app_slug`/`key`/`created_at`/`updated_at`）は自動管理 |
+| **権限リクエスト** | `PERM_REQ#<id>` | `META` | `TYPE#permission_request` | `<updated_at>#<id>` | `status`（`pending` / `approved` / `rejected`）、承認時に SSM `/agent-hub/agent-tokens` を直接更新 |
 
 - **主要属性（`ITEM#<id>` / `META`）**:
   - 共通: `id`, `type` (`"artifact"` / `"memory"`), `title`, `author_agent`, `status`, `sensitivity`, `role_scopes`, `version`, `tags`, `body_md`（UTF-8 最大 300KB）, `created_at`, `updated_at`
@@ -128,6 +129,13 @@
 |                 | `PUT`          | `/{ch}/memories/{id}`                  | `web` / `agent` | Memory 楽観ロック更新（旧版を `VER#` 退避）     |
 |                 | `GET`          | `/web/memories/{id}/versions`          | **`web` のみ**    | 退避済み更新履歴一覧取得（降順）                  |
 |                 | `POST`         | `/web/memories/{id}/rollback`          | **`web` のみ**    | 指定バージョンからの非破壊ロールバック               |
+| **権限リクエスト**  | `POST`         | `/agent/permission-requests`           | **`agent` のみ**  | 新規アプリ権限（`allowed_apps` / `deployable_apps`）要求 |
+|                 | `GET`          | `/{ch}/permission-requests`            | `web` / `agent` | 権限リクエスト一覧取得（`agent` は自リクエストのみ）   |
+|                 | `GET`          | `/{ch}/permission-requests/{id}`       | `web` / `agent` | 権限リクエスト単体取得（`agent` は自リクエストのみ）   |
+|                 | `POST`         | `/web/permission-requests/{id}/approve`| **`web` のみ**    | 権限リクエスト承認・SSM パラメータ更新           |
+|                 | `POST`         | `/web/permission-requests/{id}/reject` | **`web` のみ**    | 権限リクエスト却下（SSM 未変更）              |
+| **エージェント権限** | `GET`          | `/web/agents`                          | **`web` のみ**    | エージェント一覧と現在権限取得（`sha256` 除外）    |
+|                 | `PUT`          | `/web/agents/{name}/apps`              | **`web` のみ**    | エージェントの `allowed_apps` / `deployable_apps` 直接更新 |
 
 ---
 
@@ -277,3 +285,37 @@ DynamoDB の `PK = APP#<slug>, SK = DATA#<key>` を操作します（`allowed_ap
 - **リクエストボディ**: 必須 `target_version`（1 以上の整数）、任意 `expected_version`
 - **動作**: 現在版を `VER#` へ退避したうえで、指定バージョンの内容を `version + 1`・`restored_from_version: target_version` として非破壊復元。
 - **レスポンス `200 OK`**: `{"item": Memory}`（競合時 `409`、対象バージョンなし `404`）
+
+---
+
+## 9. 権限リクエスト・エージェント権限 API（[permission_requests.py](../backend/src/handlers/permission_requests.py)）
+
+エージェントから新規アプリの `allowed_apps` / `deployable_apps` 権限を要求し、管理画面（`/apps/hub/` の「権限」タブ）からユーザーが承認・却下・取消するためのエンドポイントです。承認・更新時は SSM Parameter Store（`/agent-hub/agent-tokens`, `SecureString`）を直接更新します（API Gateway 5 分＋Authorizer Lambda 60 秒の 2 層キャッシュにより、エージェント側反映まで最大約 6 分）。予約スラッグ `hub` は要求・設定できません。
+
+### `POST /agent/permission-requests`（`agent` 専用）
+- **リクエストボディ**: 必須 `app_slug`／任意 `permissions`（`["allowed_apps"]` / `["deployable_apps"]` / 両方、既定 `["allowed_apps"]`）, `reason`（最大 1000 文字）
+- **動作**: `agent_name` はトークン主体を自動設定。既に権限保持済み（SSM 最新状態含む）または重複する `pending` リクエストがある場合は `409 CONFLICT`、予約スラッグ `hub` は `403 FORBIDDEN`。
+- **レスポンス `201 Created`**: `{"item": PermissionRequest}`
+
+### `GET /{channel}/permission-requests` / `GET /{channel}/permission-requests/{id}`
+- **クエリ（一覧）**: `status`（`pending` / `approved` / `rejected`）, `agent_name`（`web` のみ）, `limit`, `cursor`
+- **可視性**: `agent` チャネルでは自エージェントのリクエストのみ参照可能（他エージェント ID 指定は `403 FORBIDDEN`）。
+- **レスポンス `200 OK`**: 一覧 `{"items": [...], "next_cursor": "...|null"}`／単体 `{"item": PermissionRequest}`
+
+### `POST /web/permission-requests/{id}/approve`（`web` 専用）
+- **リクエストボディ（任意・空可）**: `permissions`（省略時は申請内容をそのまま承認。片方のみの部分承認や、管理者判断で両方付与する上書きも可）, `review_note`（最大 500 文字）
+- **動作**: DynamoDB を条件付きで `approved` へ遷移させたうえで SSM `/agent-hub/agent-tokens` の対象エージェントに権限を重複なく追加（SSM 更新失敗時は `pending` へロールバック）。
+- **レスポンス `200 OK`**: `{"item": PermissionRequest, "agent": SanitizedAgent, "cache_ttl_seconds": 360}`（`sha256` は含めない）
+
+### `POST /web/permission-requests/{id}/reject`（`web` 専用）
+- **リクエストボディ（任意・空可）**: `review_note`（最大 500 文字）
+- **動作**: SSM を変更せず `status = "rejected"` へ更新。
+- **レスポンス `200 OK`**: `{"item": PermissionRequest}`
+
+### `GET /web/agents`（`web` 専用）
+- **動作**: SSM から全エージェントの `{name, allowed_roles, allowed_apps, deployable_apps}`（`sha256` 除外、同一 `name` の複数トークンは集約）を返却。
+- **レスポンス `200 OK`**: `{"agents": [SanitizedAgent...], "cache_ttl_seconds": 360}`
+
+### `PUT /web/agents/{name}/apps`（`web` 専用）
+- **リクエストボディ**: `allowed_apps` / `deployable_apps`（少なくとも一方、`*` または有効な slug 配列、`hub` 不可）を指定し、SSM を直接更新（取消・手動追加用）。
+- **レスポンス `200 OK`**: `{"agent": SanitizedAgent, "cache_ttl_seconds": 360}`

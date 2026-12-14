@@ -79,7 +79,7 @@
 
 - **正本（Single Source of Truth）**: 運用データ（`artifact` / `memory`）およびアプリデータの正本は **AWS DynamoDB（構築・デプロイ済み）** とし、`templates/` はフォーマット定義として使用する。
 - **Artifacts（1 Artifact = 1 軽量独立 PWA）**:
-  - Artifact は原則 **1つずつ独立インストールできる軽量独立 PWA（`/apps/<app-slug>/`、`index.html` + `app.js` 分離・厳格 CSP 対応、Android/PC 向け・iOS 対象外）** として提供し、`agent-hub` 管理画面（Artifacts / Memory の **2タブ構成**）自体も 1 つの Artifact PWA（`/apps/hub/`）とする。
+  - Artifact は原則 **1つずつ独立インストールできる軽量独立 PWA（`/apps/<app-slug>/`、`index.html` + `app.js` 分離・厳格 CSP 対応、Android/PC 向け・iOS 対象外）** として提供し、`agent-hub` 管理画面（Artifacts / Memory / 権限の **3タブ構成**）自体も 1 つの Artifact PWA（`/apps/hub/`）とする。
   - Artifact にも `role_scopes`（**必須**・うっかり `shared` 公開を防止）を適用し、Memory と同じ Authorizer でロール可視性を制御する。`agent-hub`（Public）には基盤と標準 PWA（`/apps/hub/` 等）のみを置き、`public` でも本リポジトリに公開しない個人ツールや非公開 PWA は個人用 Private リポジトリまたは Git なし（S3 正本）で管理し、AWS ログイン不要の **PWA バンドル API（`/agent/apps/{slug}/bundle`、`deployable_apps` 制御・JSON/ZIP 両対応、`infra/scripts/deploy_pwa_api.py`）** で個別デプロイする（CDK `BucketDeployment` は `prune: false`、予約 slug `hub` は API 変更禁止）。
   - 個別 PWA 汎用データ API としてブラウザ向け `/web/apps/{slug}/records` に加え、エージェント向け `/agent/apps/{slug}/records`（`allowed_apps` 制御）を提供する。
 - **Memory（ロール別可視性・ネイティブ委譲・履歴保護）**:

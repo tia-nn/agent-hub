@@ -39,10 +39,12 @@ class InMemoryDynamoDBClient:
         existing: dict[str, Any] | None,
         condition: str | None,
         expr_values: dict[str, Any] | None,
+        expr_names: dict[str, str] | None = None,
     ) -> bool:
         if not condition:
             return True
         values = expr_values or {}
+        names = expr_names or {}
         if condition in ("attribute_not_exists(PK)", "attribute_not_exists(SK)"):
             return existing is None
         if condition == "attribute_exists(PK)":
@@ -55,6 +57,13 @@ class InMemoryDynamoDBClient:
             return existing.get("version") == expected_attr
         if condition == "attribute_exists(PK) AND attribute_not_exists(version)":
             return existing is not None and "version" not in existing
+        if condition.startswith("attribute_exists(PK) AND ") and " = " in condition:
+            if existing is None:
+                return False
+            rhs = condition.split("attribute_exists(PK) AND ", 1)[1]
+            attr_token, val_token = [part.strip() for part in rhs.split(" = ", 1)]
+            attr_name = names.get(attr_token, attr_token)
+            return existing.get(attr_name) == values.get(val_token)
         raise ValueError(f"未対応の ConditionExpression: {condition}")
 
     def get_item(self, TableName: str, Key: dict[str, Any]) -> dict[str, Any]:
@@ -70,13 +79,16 @@ class InMemoryDynamoDBClient:
         TableName: str,
         Item: dict[str, Any],
         ConditionExpression: str | None = None,
+        ExpressionAttributeNames: dict[str, str] | None = None,
         ExpressionAttributeValues: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         table = self._table(TableName)
         pk = Item["PK"]["S"]
         sk = Item["SK"]["S"]
         existing = table.get((pk, sk))
-        if not self._check_condition(existing, ConditionExpression, ExpressionAttributeValues):
+        if not self._check_condition(
+            existing, ConditionExpression, ExpressionAttributeValues, ExpressionAttributeNames
+        ):
             raise FakeClientError("ConditionalCheckFailedException")
         table[(pk, sk)] = copy.deepcopy(Item)
         return {}
@@ -187,17 +199,31 @@ class InMemoryDynamoDBClient:
 
 
 class InMemorySSMClient:
-    """SSM Parameter Store の get_parameter を模倣するフェイク。"""
+    """SSM Parameter Store の get_parameter / put_parameter を模倣するフェイク。"""
 
     def __init__(self, params: dict[str, str] | None = None) -> None:
         self.params = dict(params or {})
         self.call_count = 0
+        self.put_calls: list[dict[str, Any]] = []
 
     def get_parameter(self, Name: str, WithDecryption: bool = False) -> dict[str, Any]:
         self.call_count += 1
         if Name not in self.params:
             raise FakeClientError("ParameterNotFound", f"Parameter {Name} not found")
         return {"Parameter": {"Name": Name, "Value": self.params[Name]}}
+
+    def put_parameter(
+        self,
+        Name: str,
+        Value: str,
+        Type: str = "SecureString",
+        Overwrite: bool = False,
+    ) -> dict[str, Any]:
+        if Name in self.params and not Overwrite:
+            raise FakeClientError("ParameterAlreadyExists", f"Parameter {Name} already exists")
+        self.params[Name] = Value
+        self.put_calls.append({"Name": Name, "Value": Value, "Type": Type, "Overwrite": Overwrite})
+        return {"Version": len(self.put_calls) + 1}
 
 
 class _BytesBody:

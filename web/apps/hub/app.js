@@ -1,13 +1,21 @@
-/* agent-hub 管理画面 Artifact PWA（Artifacts / Memory 2タブ構成） */
+/* agent-hub 管理画面 Artifact PWA（Artifacts / Memory / 権限 3タブ構成） */
 (function () {
   "use strict";
 
   const ALL_ROLES = ["shared", "secretary", "uncensored"];
+  const ALL_APP_PERMS = [
+    { key: "allowed_apps", label: "allowed_apps（データ API）" },
+    { key: "deployable_apps", label: "deployable_apps（PWA デプロイ）" },
+  ];
 
   const state = {
     activeTab: "artifacts",
     artifacts: [],
     memories: [],
+    permissionRequests: [],
+    agents: [],
+    permissionsError: null,
+    cacheTtlSeconds: 360,
     selectedArtifactId: null,
     selectedMemoryId: null,
     artifactRoleFilter: "",
@@ -16,6 +24,7 @@
     memoryRoleFilter: "",
     memoryStatusFilter: "",
     memorySearch: "",
+    permStatusFilter: "pending",
     editorContext: null,
     // 一覧 API は本文（body_md）を返さないため、詳細表示・編集用の単体取得結果を ID ごとに保持する
     details: { artifact: {}, memory: {} },
@@ -90,16 +99,18 @@
 
   function switchTab(tabName) {
     state.activeTab = tabName;
-    const isArt = tabName === "artifacts";
-    document.getElementById("panel-artifacts").hidden = !isArt;
-    document.getElementById("panel-memories").hidden = isArt;
-
-    const btnArt = document.getElementById("tab-btn-artifacts");
-    const btnMem = document.getElementById("tab-btn-memories");
-    btnArt.classList.toggle("active", isArt);
-    btnArt.setAttribute("aria-selected", String(isArt));
-    btnMem.classList.toggle("active", !isArt);
-    btnMem.setAttribute("aria-selected", String(!isArt));
+    const tabs = [
+      { key: "artifacts", panel: "panel-artifacts", btn: "tab-btn-artifacts" },
+      { key: "memories", panel: "panel-memories", btn: "tab-btn-memories" },
+      { key: "permissions", panel: "panel-permissions", btn: "tab-btn-permissions" },
+    ];
+    tabs.forEach((tab) => {
+      const active = tab.key === tabName;
+      document.getElementById(tab.panel).hidden = !active;
+      const btnEl = document.getElementById(tab.btn);
+      btnEl.classList.toggle("active", active);
+      btnEl.setAttribute("aria-selected", String(active));
+    });
   }
 
   async function handleAuthError(err) {
@@ -201,27 +212,63 @@
     pane.appendChild(mdDiv);
   }
 
-  async function loadAllData() {
+  async function loadPermissionsData() {
     try {
-      const [artifacts, memories] = await Promise.all([
-        fetchAllPages("/web/artifacts"),
-        fetchAllPages("/web/memories"),
+      const [permRequests, agentsRes] = await Promise.all([
+        fetchAllPages("/web/permission-requests"),
+        window.AgentHubAuth.apiFetch("/web/agents"),
       ]);
-      state.artifacts = artifacts;
-      state.memories = memories;
-      state.details = { artifact: {}, memory: {} };
-      state.detailErrors = { artifact: {}, memory: {} };
-      detailsGeneration += 1;
-      inflightDetails.clear();
-      renderArtifactList();
-      renderArtifactDetail();
-      renderMemoryList();
-      renderMemoryDetail();
-    } catch (err) {
-      if (!(await handleAuthError(err))) {
-        showToast(err.message || "データの読み込みに失敗しました", true);
+      state.permissionRequests = permRequests;
+      state.agents = (agentsRes && agentsRes.agents) || [];
+      state.permissionsError = null;
+      if (agentsRes && typeof agentsRes.cache_ttl_seconds === "number") {
+        state.cacheTtlSeconds = agentsRes.cache_ttl_seconds;
       }
+      updatePendingBadge();
+      renderPermissionsTab();
+      return true;
+    } catch (err) {
+      if (await handleAuthError(err)) {
+        return false;
+      }
+      state.permissionsError = err.message || "権限データの読み込みに失敗しました";
+      updatePendingBadge();
+      renderPermissionsTab();
+      return false;
     }
+  }
+
+  async function loadAllData() {
+    const coreTask = (async () => {
+      try {
+        const [artifacts, memories] = await Promise.all([
+          fetchAllPages("/web/artifacts"),
+          fetchAllPages("/web/memories"),
+        ]);
+        state.artifacts = artifacts;
+        state.memories = memories;
+        state.details = { artifact: {}, memory: {} };
+        state.detailErrors = { artifact: {}, memory: {} };
+        detailsGeneration += 1;
+        inflightDetails.clear();
+        renderArtifactList();
+        renderArtifactDetail();
+        renderMemoryList();
+        renderMemoryDetail();
+      } catch (err) {
+        if (!(await handleAuthError(err))) {
+          showToast(err.message || "データの読み込みに失敗しました", true);
+        }
+      }
+    })();
+
+    const permTask = loadPermissionsData().then((ok) => {
+      if (!ok && state.permissionsError) {
+        showToast("権限データの読み込みに失敗しました: " + state.permissionsError, true);
+      }
+    });
+
+    await Promise.all([coreTask, permTask]);
   }
 
   /* ---------------- Artifacts タブ ---------------- */
@@ -900,6 +947,464 @@
     }
   }
 
+  /* ---------------- 権限タブ ---------------- */
+
+  function updatePendingBadge() {
+    const count = state.permissionRequests.filter((r) => r.status === "pending").length;
+    const badge = document.getElementById("pending-perm-badge");
+    badge.textContent = String(count);
+    badge.hidden = count === 0;
+  }
+
+  function formatStatusLabel(status) {
+    if (status === "pending") {
+      return "承認待ち";
+    }
+    if (status === "approved") {
+      return "承認済み";
+    }
+    if (status === "rejected") {
+      return "却下済み";
+    }
+    return status || "-";
+  }
+
+  function renderPermissionsTab() {
+    const hintEl = document.getElementById("perm-cache-hint");
+    const mins = Math.max(1, Math.ceil((state.cacheTtlSeconds || 360) / 60));
+    hintEl.textContent =
+      "承認・変更は SSM へ即時反映され、エージェントには最大約 " +
+      mins +
+      " 分以内に反映されます。";
+    renderPermissionRequests();
+    renderAgentPermissions();
+  }
+
+  function renderPermissionRequests() {
+    const container = document.getElementById("perm-request-list");
+    container.innerHTML = "";
+
+    if (state.permissionsError && state.permissionRequests.length === 0) {
+      const p = document.createElement("p");
+      p.className = "error-text";
+      p.textContent = "権限リクエストを読み込めませんでした: " + state.permissionsError;
+      container.appendChild(p);
+      const retryBtn = document.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.className = "btn";
+      retryBtn.textContent = "再試行";
+      retryBtn.addEventListener("click", () => {
+        loadPermissionsData();
+      });
+      container.appendChild(retryBtn);
+      return;
+    }
+
+    const filtered = state.permissionRequests.filter((req) => {
+      if (!state.permStatusFilter) {
+        return true;
+      }
+      return req.status === state.permStatusFilter;
+    });
+
+    if (filtered.length === 0) {
+      const p = document.createElement("p");
+      p.className = "empty-hint";
+      p.textContent =
+        state.permStatusFilter === "pending"
+          ? "現在、承認待ちの権限リクエストはありません。"
+          : "条件に一致する権限リクエストがありません。";
+      container.appendChild(p);
+      return;
+    }
+
+    filtered.forEach((req) => {
+      const card = document.createElement("article");
+      card.className = "perm-card";
+
+      const head = document.createElement("div");
+      head.className = "perm-card-head";
+
+      const titleDiv = document.createElement("div");
+      titleDiv.className = "perm-card-title";
+      const agentSpan = document.createElement("span");
+      agentSpan.textContent = req.agent_name;
+      const arrowSpan = document.createElement("span");
+      arrowSpan.className = "muted-hint";
+      arrowSpan.textContent = "→";
+      const slugCode = document.createElement("code");
+      slugCode.textContent = req.app_slug;
+      titleDiv.appendChild(agentSpan);
+      titleDiv.appendChild(arrowSpan);
+      titleDiv.appendChild(slugCode);
+      head.appendChild(titleDiv);
+
+      const statusBadge = document.createElement("span");
+      statusBadge.className = "badge badge-status-" + (req.status || "pending");
+      statusBadge.textContent = formatStatusLabel(req.status);
+      head.appendChild(statusBadge);
+      card.appendChild(head);
+
+      const permRow = document.createElement("div");
+      permRow.className = "chip-list";
+      const displayPerms =
+        req.status === "approved" && Array.isArray(req.approved_permissions)
+          ? req.approved_permissions
+          : req.permissions || [];
+      displayPerms.forEach((perm) => {
+        const b = document.createElement("span");
+        b.className = "badge";
+        b.textContent = perm;
+        permRow.appendChild(b);
+      });
+      card.appendChild(permRow);
+
+      if (req.reason) {
+        const reasonEl = document.createElement("p");
+        reasonEl.className = "perm-reason";
+        reasonEl.textContent = req.reason;
+        card.appendChild(reasonEl);
+      }
+
+      const meta = document.createElement("div");
+      meta.className = "perm-meta";
+      meta.textContent =
+        "ID: " +
+        req.id +
+        " / 申請: " +
+        formatDate(req.created_at) +
+        (req.reviewed_at ? " / 処理: " + formatDate(req.reviewed_at) : "");
+      card.appendChild(meta);
+
+      if (req.review_note) {
+        const noteP = document.createElement("p");
+        noteP.className = "muted-hint";
+        noteP.textContent = "メモ: " + req.review_note;
+        card.appendChild(noteP);
+      }
+
+      if (req.status === "pending") {
+        const actions = document.createElement("div");
+        actions.className = "perm-actions";
+
+        const cbRow = document.createElement("div");
+        cbRow.className = "checkbox-row";
+        const requestedSet = new Set(req.permissions || ["allowed_apps"]);
+        const checkboxes = [];
+        ALL_APP_PERMS.forEach((permDef) => {
+          const label = document.createElement("label");
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.value = permDef.key;
+          cb.checked = requestedSet.has(permDef.key);
+          checkboxes.push(cb);
+          label.appendChild(cb);
+          label.appendChild(document.createTextNode(permDef.label));
+          cbRow.appendChild(label);
+        });
+        actions.appendChild(cbRow);
+
+        const actionRow = document.createElement("div");
+        actionRow.className = "perm-action-row";
+
+        const noteInput = document.createElement("input");
+        noteInput.type = "text";
+        noteInput.className = "perm-note-input";
+        noteInput.placeholder = "承認・却下メモ（任意）";
+        noteInput.setAttribute("aria-label", "承認・却下メモ");
+
+        const approveBtn = document.createElement("button");
+        approveBtn.type = "button";
+        approveBtn.className = "btn btn-primary";
+        approveBtn.textContent = "承認して SSM 更新";
+
+        const rejectBtn = document.createElement("button");
+        rejectBtn.type = "button";
+        rejectBtn.className = "btn btn-danger";
+        rejectBtn.textContent = "却下";
+
+        approveBtn.addEventListener("click", async () => {
+          const selected = checkboxes.filter((c) => c.checked).map((c) => c.value);
+          if (selected.length === 0) {
+            showToast("承認する権限を 1 つ以上選択してください", true);
+            return;
+          }
+          approveBtn.disabled = true;
+          rejectBtn.disabled = true;
+          let approvedRes = null;
+          try {
+            approvedRes = await window.AgentHubAuth.apiFetch(
+              "/web/permission-requests/" + encodeURIComponent(req.id) + "/approve",
+              {
+                method: "POST",
+                body: JSON.stringify({
+                  permissions: selected,
+                  review_note: noteInput.value.trim(),
+                }),
+              }
+            );
+          } catch (err) {
+            if (!(await handleAuthError(err))) {
+              showToast(err.message || "承認に失敗しました", true);
+            }
+            approveBtn.disabled = false;
+            rejectBtn.disabled = false;
+            return;
+          }
+
+          const ttl =
+            (approvedRes && approvedRes.cache_ttl_seconds) || state.cacheTtlSeconds || 360;
+          const reloaded = await loadPermissionsData();
+          if (reloaded) {
+            showToast(
+              req.agent_name +
+                " へ " +
+                req.app_slug +
+                " を承認しました（最大約 " +
+                Math.max(1, Math.ceil(ttl / 60)) +
+                " 分で反映）",
+              false
+            );
+          } else {
+            showToast(
+              "承認は完了しましたが、画面の再読込に失敗しました。再読込ボタンを押してください。",
+              true
+            );
+            approveBtn.disabled = false;
+            rejectBtn.disabled = false;
+          }
+        });
+
+        rejectBtn.addEventListener("click", async () => {
+          approveBtn.disabled = true;
+          rejectBtn.disabled = true;
+          try {
+            await window.AgentHubAuth.apiFetch(
+              "/web/permission-requests/" + encodeURIComponent(req.id) + "/reject",
+              {
+                method: "POST",
+                body: JSON.stringify({
+                  review_note: noteInput.value.trim(),
+                }),
+              }
+            );
+          } catch (err) {
+            if (!(await handleAuthError(err))) {
+              showToast(err.message || "却下に失敗しました", true);
+            }
+            approveBtn.disabled = false;
+            rejectBtn.disabled = false;
+            return;
+          }
+
+          const reloaded = await loadPermissionsData();
+          if (reloaded) {
+            showToast("リクエストを却下しました", false);
+          } else {
+            showToast(
+              "却下は完了しましたが、画面の再読込に失敗しました。再読込ボタンを押してください。",
+              true
+            );
+            approveBtn.disabled = false;
+            rejectBtn.disabled = false;
+          }
+        });
+
+        actionRow.appendChild(noteInput);
+        actionRow.appendChild(approveBtn);
+        actionRow.appendChild(rejectBtn);
+        actions.appendChild(actionRow);
+        card.appendChild(actions);
+      }
+
+      container.appendChild(card);
+    });
+  }
+
+  async function saveAgentApps(agentName, payload, successMessage) {
+    try {
+      await window.AgentHubAuth.apiFetch(
+        "/web/agents/" + encodeURIComponent(agentName) + "/apps",
+        {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        }
+      );
+    } catch (err) {
+      if (!(await handleAuthError(err))) {
+        showToast(err.message || "エージェント権限の更新に失敗しました", true);
+      }
+      return false;
+    }
+
+    const reloaded = await loadPermissionsData();
+    if (reloaded) {
+      showToast(successMessage, false);
+    } else {
+      showToast(
+        "権限は更新しましたが、画面の再読込に失敗しました。再読込ボタンを押してください。",
+        true
+      );
+    }
+    return true;
+  }
+
+  function setCardControlsDisabled(card, disabled) {
+    card.querySelectorAll("button, input, select").forEach((el) => {
+      el.disabled = disabled;
+    });
+  }
+
+  function renderAgentPermissions() {
+    const container = document.getElementById("agent-perms-list");
+    container.innerHTML = "";
+
+    if (state.permissionsError && state.agents.length === 0) {
+      const p = document.createElement("p");
+      p.className = "error-text";
+      p.textContent = "エージェント権限を読み込めませんでした: " + state.permissionsError;
+      container.appendChild(p);
+      return;
+    }
+
+    if (state.agents.length === 0) {
+      const p = document.createElement("p");
+      p.className = "empty-hint";
+      p.textContent = "SSM に登録されたエージェントがありません。";
+      container.appendChild(p);
+      return;
+    }
+
+    state.agents.forEach((agent) => {
+      const card = document.createElement("article");
+      card.className = "agent-card";
+
+      const head = document.createElement("div");
+      head.className = "agent-card-head";
+      const nameEl = document.createElement("strong");
+      nameEl.textContent = agent.name;
+      const rolesDiv = document.createElement("div");
+      rolesDiv.className = "chip-list";
+      rolesDiv.appendChild(createRoleBadges(agent.allowed_roles || []));
+      head.appendChild(nameEl);
+      head.appendChild(rolesDiv);
+      card.appendChild(head);
+
+      ALL_APP_PERMS.forEach((permDef) => {
+        const group = document.createElement("div");
+        group.className = "agent-perm-group";
+        const label = document.createElement("span");
+        label.className = "agent-perm-label";
+        label.textContent = permDef.label;
+        group.appendChild(label);
+
+        const list = Array.isArray(agent[permDef.key]) ? agent[permDef.key] : [];
+        const chips = document.createElement("div");
+        chips.className = "chip-list";
+        if (list.length === 0) {
+          const none = document.createElement("span");
+          none.className = "muted-hint";
+          none.textContent = "なし";
+          chips.appendChild(none);
+        } else {
+          list.forEach((slug) => {
+            const chip = document.createElement("span");
+            chip.className = "app-chip";
+            chip.appendChild(document.createTextNode(slug));
+
+            const rmBtn = document.createElement("button");
+            rmBtn.type = "button";
+            rmBtn.className = "app-chip-remove";
+            rmBtn.textContent = "×";
+            rmBtn.setAttribute("aria-label", slug + " を取消");
+            rmBtn.addEventListener("click", async () => {
+              const ok = window.confirm(
+                agent.name +
+                  " の " +
+                  permDef.key +
+                  " から '" +
+                  slug +
+                  "' を取り消しますか？"
+              );
+              if (!ok) {
+                return;
+              }
+              // 通信中に別チップが連打されて古い配列で上書きされるのを防ぐ
+              setCardControlsDisabled(card, true);
+              const nextList = list.filter((s) => s !== slug);
+              const payload = {};
+              payload[permDef.key] = nextList;
+              const saved = await saveAgentApps(
+                agent.name,
+                payload,
+                agent.name + " の " + permDef.key + " から " + slug + " を取り消しました"
+              );
+              if (!saved) {
+                setCardControlsDisabled(card, false);
+              }
+            });
+            chip.appendChild(rmBtn);
+            chips.appendChild(chip);
+          });
+        }
+        group.appendChild(chips);
+        card.appendChild(group);
+      });
+
+      const addForm = document.createElement("form");
+      addForm.className = "agent-add-form";
+      const permSelect = document.createElement("select");
+      permSelect.setAttribute("aria-label", "追加する権限種別");
+      ALL_APP_PERMS.forEach((permDef) => {
+        const opt = document.createElement("option");
+        opt.value = permDef.key;
+        opt.textContent = permDef.key;
+        permSelect.appendChild(opt);
+      });
+      const slugInput = document.createElement("input");
+      slugInput.type = "text";
+      slugInput.placeholder = "app-slug または *";
+      slugInput.setAttribute("aria-label", "追加するアプリスラッグ");
+      const addBtn = document.createElement("button");
+      addBtn.type = "submit";
+      addBtn.className = "btn";
+      addBtn.textContent = "追加";
+      addForm.appendChild(permSelect);
+      addForm.appendChild(slugInput);
+      addForm.appendChild(addBtn);
+
+      addForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const slug = slugInput.value.trim();
+        if (!slug) {
+          return;
+        }
+        const permKey = permSelect.value;
+        const currentList = Array.isArray(agent[permKey]) ? agent[permKey] : [];
+        if (currentList.includes(slug)) {
+          showToast("すでに付与されています", true);
+          return;
+        }
+        setCardControlsDisabled(card, true);
+        const payload = {};
+        payload[permKey] = [...currentList, slug];
+        const saved = await saveAgentApps(
+          agent.name,
+          payload,
+          agent.name + " の " + permKey + " に " + slug + " を追加しました"
+        );
+        if (saved) {
+          slugInput.value = "";
+        } else {
+          setCardControlsDisabled(card, false);
+        }
+      });
+
+      card.appendChild(addForm);
+      container.appendChild(card);
+    });
+  }
+
   /* ---------------- 初期化・イベント登録 ---------------- */
 
   function bindEvents() {
@@ -909,6 +1414,21 @@
     document
       .getElementById("tab-btn-memories")
       .addEventListener("click", () => switchTab("memories"));
+    document
+      .getElementById("tab-btn-permissions")
+      .addEventListener("click", () => switchTab("permissions"));
+
+    document.getElementById("perm-status-pills").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-status]");
+      if (!btn) {
+        return;
+      }
+      state.permStatusFilter = btn.getAttribute("data-status") || "";
+      document
+        .querySelectorAll("#perm-status-pills .pill")
+        .forEach((p) => p.classList.toggle("active", p === btn));
+      renderPermissionRequests();
+    });
 
     const triggerLogin = () =>
       window.AgentHubAuth.login("/apps/hub/").catch((err) =>

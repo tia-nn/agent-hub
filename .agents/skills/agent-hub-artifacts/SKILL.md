@@ -30,6 +30,7 @@ description: >-
 2. **ロール可視性（`role_scopes`）と権限境界**:
    - Artifact 登録時は必ず `role_scopes`（`shared` / `secretary` / `uncensored`。※`coding` は `shared` 扱い）を明示指定する。
    - `/agent/apps/{slug}/records` は `allowed_apps`、`/agent/apps/{slug}/bundle` は `deployable_apps` の範囲内のみ操作する（予約 slug `hub` は API 変更禁止）。
+   - 新規アプリの権限が不足している場合（`403`）は、`POST /agent/permission-requests` で `app_slug`・`permissions`（`allowed_apps` / `deployable_apps`）・`reason` を送信し、ユーザーへ管理画面（`/apps/hub/` の「権限」タブ）での承認を依頼する（承認後、反映まで最大約 6 分）。
 3. **独立 PWA の必須要件**:
    - 対象は Android / PC Chrome 等（**iOS 対象外**）。
    - 厳格 CSP（`script-src 'self'`）に適合させるため **`index.html` + `app.js` 分離構成（インライン `<script>` 禁止）** とし、Markdown 描画時は `DOMPurify` を通す。

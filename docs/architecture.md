@@ -281,9 +281,10 @@ https://<cloudfront-domain>/
 - **汎用 DynamoDB データ API（ブラウザ・エージェント共通バックエンド）**: 個別 Artifact PWA（`/apps/<app-slug>/`）が専用 Lambda を毎回書かなくても DB 連携できるよう、共通 DynamoDB 処理（`PK = APP#<slug>, SK = DATA#<key>`）へアクセスする 2 系統のエンドポイントを提供します。
   - ブラウザ向け（Cognito JWT 保護）: `/web/apps/{slug}/records`・`/web/apps/{slug}/records/{key}`
   - エージェント向け（Bearer トークン + `allowed_apps` 検証）: `/agent/apps/{slug}/records`・`/agent/apps/{slug}/records/{key}`
-- **管理画面 Artifact（`/apps/hub/`）の 2タブ構成**:
+- **管理画面 Artifact（`/apps/hub/`）の 3タブ構成**:
   1. **Artifacts タブ**: 登録済み Artifact 一覧、各独立 PWA（`/apps/<app-slug>/`）へのランチャーリンク、Markdown Artifact 閲覧
   2. **Memory タブ**: ロール別フィルタ（`shared` / `secretary` / `coding` / `uncensored`）、作成・編集、**直近更新（TTL 90日以内）の履歴閲覧と 1 クリック非破壊ロールバック**
+  3. **権限タブ**: エージェントからの新規アプリ権限リクエスト（`allowed_apps` / `deployable_apps`）の承認待ちバッジ表示・承認（SSM 直接更新）／却下、およびエージェント別現在権限の確認・取消・手動追加
 
 #### PWA セキュリティ・キャッシュ要件
 全独立 PWA が同一 CloudFront オリジンを共有するため、1 つの PWA の脆弱性が他 PWA（管理画面含む）へ波及しないよう以下を必須とします。

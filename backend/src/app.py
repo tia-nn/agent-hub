@@ -11,7 +11,7 @@ from common.auth_context import AuthContext, extract_auth_context
 from common.ddb import get_dynamodb_client
 from common.http import error_response
 from common.validation import ValidationError
-from handlers import app_bundles, app_records, artifacts, memories
+from handlers import app_bundles, app_records, artifacts, memories, permission_requests
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -30,10 +30,15 @@ def _dispatch(
     cf_client: Any = None,
     web_bucket: str | None = None,
     distribution_id: str | None = None,
+    ssm_client: Any = None,
+    agent_tokens_param_name: str | None = None,
 ) -> dict[str, Any]:
     """パスセグメントと HTTP メソッドに応じて各ハンドラーへ振り分ける。"""
     def _ddb() -> Any:
         return ddb_client or get_dynamodb_client()
+
+    def _ssm() -> Any:
+        return ssm_client or permission_requests.get_ssm_client()
 
     if rest == ["memories"]:
         if method == "GET":
@@ -128,6 +133,60 @@ def _dispatch(
                 resolved_s3, web_bucket, auth, slug, file_path
             )
 
+    if rest == ["permission-requests"]:
+        if method == "GET":
+            return permission_requests.list_permission_requests(
+                _ddb(), table_name, auth, event
+            )
+        if method == "POST":
+            return permission_requests.create_permission_request(
+                _ddb(),
+                table_name,
+                _ssm(),
+                agent_tokens_param_name,
+                auth,
+                event,
+                now_fn,
+            )
+
+    if len(rest) == 2 and rest[0] == "permission-requests":
+        request_id = rest[1]
+        if method == "GET":
+            return permission_requests.get_permission_request(
+                _ddb(), table_name, auth, request_id
+            )
+
+    if len(rest) == 3 and rest[0] == "permission-requests" and channel == "web":
+        request_id, action = rest[1], rest[2]
+        if action == "approve" and method == "POST":
+            return permission_requests.approve_permission_request(
+                _ddb(),
+                table_name,
+                _ssm(),
+                agent_tokens_param_name,
+                auth,
+                request_id,
+                event,
+                now_fn,
+            )
+        if action == "reject" and method == "POST":
+            return permission_requests.reject_permission_request(
+                _ddb(), table_name, auth, request_id, event, now_fn
+            )
+
+    if rest == ["agents"] and channel == "web":
+        if method == "GET":
+            return permission_requests.list_agents(
+                _ssm(), agent_tokens_param_name, auth
+            )
+
+    if len(rest) == 3 and rest[0] == "agents" and rest[2] == "apps" and channel == "web":
+        agent_name = rest[1]
+        if method == "PUT":
+            return permission_requests.update_agent_apps(
+                _ssm(), agent_tokens_param_name, auth, agent_name, event
+            )
+
     return error_response(404, "NOT_FOUND", "指定されたエンドポイントは存在しません")
 
 
@@ -141,6 +200,8 @@ def lambda_handler(
     cf_client: Any = None,
     web_bucket: str | None = None,
     distribution_id: str | None = None,
+    ssm_client: Any = None,
+    agent_tokens_param_name: str | None = None,
 ) -> dict[str, Any]:
     """API Gateway HTTP API v2.0 イベントを処理するメインハンドラー。"""
     http_ctx = event.get("requestContext", {}).get("http", {})
@@ -172,6 +233,8 @@ def lambda_handler(
             cf_client=cf_client,
             web_bucket=web_bucket,
             distribution_id=distribution_id,
+            ssm_client=ssm_client,
+            agent_tokens_param_name=agent_tokens_param_name,
         )
     except ValidationError as exc:
         return error_response(400, "VALIDATION_ERROR", str(exc))

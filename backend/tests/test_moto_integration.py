@@ -468,6 +468,86 @@ class MotoIntegrationTests(unittest.TestCase):
         listed = s3.list_objects_v2(Bucket=bucket, Prefix="apps/moto-app/")
         self.assertEqual(listed.get("Contents", []), [])
 
+    def test_permission_request_approve_updates_real_ssm_and_authorizer(self) -> None:
+        ddb = boto3.client("dynamodb", **_AWS_KWARGS)
+        ssm = boto3.client("ssm", **_AWS_KWARGS)
+        _create_table(ddb)
+
+        token = "real-ssm-muse-token-001"
+        ssm.put_parameter(
+            Name="/agent-hub/agent-tokens",
+            Type="SecureString",
+            Value=json.dumps(
+                {
+                    "tokens": [
+                        {
+                            "name": "meta-muse",
+                            "sha256": hashlib.sha256(token.encode()).hexdigest(),
+                            "allowed_roles": ["shared", "secretary"],
+                            "allowed_apps": ["ideas"],
+                            "deployable_apps": [],
+                        }
+                    ]
+                }
+            ),
+        )
+
+        # 1. エージェントから新規アプリ権限リクエスト
+        res_req = app.lambda_handler(
+            make_agent_event(
+                "POST",
+                "/agent/permission-requests",
+                {
+                    "app_slug": "habit-log",
+                    "permissions": ["allowed_apps", "deployable_apps"],
+                    "reason": "習慣トラッカー連携用",
+                },
+                agent_name="meta-muse",
+                allowed_apps=["ideas"],
+                deployable_apps=[],
+            ),
+            None,
+            ddb_client=ddb,
+            table_name=_TABLE_NAME,
+            now_fn=self._tick,
+            ssm_client=ssm,
+        )
+        self.assertEqual(res_req["statusCode"], 201)
+        req_id = json.loads(res_req["body"])["item"]["id"]
+
+        # 2. 管理画面から承認（実 SSM SecureString が更新される）
+        res_approve = app.lambda_handler(
+            make_web_event("POST", f"/web/permission-requests/{req_id}/approve", {}),
+            None,
+            ddb_client=ddb,
+            table_name=_TABLE_NAME,
+            now_fn=self._tick,
+            ssm_client=ssm,
+        )
+        self.assertEqual(res_approve["statusCode"], 200)
+        approved_body = json.loads(res_approve["body"])
+        self.assertEqual(approved_body["item"]["status"], "approved")
+        self.assertEqual(
+            approved_body["agent"]["allowed_apps"], ["ideas", "habit-log"]
+        )
+        self.assertEqual(approved_body["agent"]["deployable_apps"], ["habit-log"])
+
+        # 3. キャッシュクリア後の Authorizer が新権限を返すこと
+        authorizer.clear_cache()
+        auth_res = authorizer.lambda_handler(
+            {"headers": {"Authorization": f"Bearer {token}"}},
+            None,
+            ssm_client=ssm,
+            now_fn=lambda: 2000.0,
+        )
+        self.assertTrue(auth_res["isAuthorized"])
+        self.assertEqual(
+            json.loads(auth_res["context"]["allowed_apps"]), ["ideas", "habit-log"]
+        )
+        self.assertEqual(
+            json.loads(auth_res["context"]["deployable_apps"]), ["habit-log"]
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

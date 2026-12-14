@@ -18,6 +18,7 @@
     <nav class="tabs" role="tablist" aria-label="管理タブ">
       <button id="tab-btn-artifacts" class="tab-btn active" role="tab" aria-selected="true" data-tab="artifacts" type="button">Artifacts</button>
       <button id="tab-btn-memories" class="tab-btn" role="tab" aria-selected="false" data-tab="memories" type="button">Memory</button>
+      <button id="tab-btn-permissions" class="tab-btn" role="tab" aria-selected="false" data-tab="permissions" type="button">権限<span id="pending-perm-badge" class="tab-badge" hidden>0</span></button>
     </nav>
     <div class="topbar-actions">
       <button id="btn-refresh" class="btn btn-ghost" type="button" hidden>再読込</button>
@@ -31,7 +32,7 @@
   <main id="auth-gate" class="auth-gate" hidden>
     <section class="auth-card">
       <h2>個人専用 agent-hub へログイン</h2>
-      <p>Cognito（PKCE + TOTP MFA）で認証して Artifacts と Memory を管理します。</p>
+      <p>Cognito（PKCE + TOTP MFA）で認証して Artifacts・Memory・権限を管理します。</p>
       <button id="btn-gate-login" class="btn btn-primary btn-lg" type="button">Cognito でログイン</button>
     </section>
   </main>
@@ -91,6 +92,32 @@
         <article id="memory-detail" class="detail-pane">
           <p class="empty-hint">左の一覧から Memory を選択するか、「新規 Memory」から作成してください。</p>
         </article>
+      </div>
+    </section>
+
+    <!-- 権限タブ -->
+    <section id="panel-permissions" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-permissions" hidden>
+      <div class="toolbar">
+        <div class="filters">
+          <div class="role-pills" id="perm-status-pills" role="group" aria-label="リクエストステータスフィルタ">
+            <button type="button" class="pill active" data-status="pending">承認待ち</button>
+            <button type="button" class="pill" data-status="">すべて</button>
+            <button type="button" class="pill" data-status="approved">承認済み</button>
+            <button type="button" class="pill" data-status="rejected">却下済み</button>
+          </div>
+        </div>
+        <p id="perm-cache-hint" class="muted-hint">承認・変更は SSM へ即時反映され、エージェントには最大約 6 分以内に反映されます。</p>
+      </div>
+
+      <div class="perm-layout">
+        <section class="perm-section" aria-label="権限リクエスト一覧">
+          <h2 class="section-heading">権限リクエスト</h2>
+          <div id="perm-request-list" class="perm-list"></div>
+        </section>
+        <aside class="perm-section" aria-label="エージェント別現在権限">
+          <h2 class="section-heading">エージェント別 現在権限（SSM）</h2>
+          <div id="agent-perms-list" class="perm-list"></div>
+        </aside>
       </div>
     </section>
   </main>

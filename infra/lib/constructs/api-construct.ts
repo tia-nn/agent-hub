@@ -68,6 +68,9 @@ export class ApiConstruct extends Construct {
         TABLE_NAME: props.table.tableName,
         WEB_BUCKET_NAME: props.webBucket.bucketName,
         DISTRIBUTION_ID: props.distribution.distributionId,
+        AGENT_TOKENS_PARAM_NAME: this.agentTokensParamName,
+        // API Gateway Authorizer キャッシュ（5分）＋ Authorizer Lambda 内キャッシュ（60秒）の合計最大値
+        PERMISSION_CACHE_TTL_SECONDS: "360",
       },
     });
     props.table.grantReadWriteData(this.apiFunction);
@@ -117,18 +120,38 @@ export class ApiConstruct extends Construct {
       logGroup: authorizerLogGroup,
       environment: {
         AGENT_TOKENS_PARAM_NAME: this.agentTokensParamName,
-        TOKEN_CACHE_TTL_SECONDS: "300",
+        // API Gateway 側（5分）との2層キャッシュによる反映遅延を抑えるため 60 秒に短縮
+        TOKEN_CACHE_TTL_SECONDS: "60",
       },
     });
 
-    // SSM Parameter Store の対象パラメータのみ最小権限で復号・取得を許可する
+    // SSM Parameter Store の対象パラメータのみ最小権限で読み書き・復号を許可する
     const normalizedParam = this.agentTokensParamName.replace(/^\/+/, "");
+    const agentTokensParamArn = `arn:aws:ssm:${stack.region}:${stack.account}:parameter/${normalizedParam}`;
+
+    // 管理画面からのエージェント権限承認・取消用に ApiFunction へ対象パラメータのみ読み書きを許可する
+    this.apiFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:GetParameter", "ssm:PutParameter"],
+        resources: [agentTokensParamArn],
+      })
+    );
+    this.apiFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"],
+        resources: ["*"],
+        conditions: {
+          StringEquals: {
+            "kms:ViaService": `ssm.${stack.region}.amazonaws.com`,
+          },
+        },
+      })
+    );
+
     this.authorizerFunction.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["ssm:GetParameter"],
-        resources: [
-          `arn:aws:ssm:${stack.region}:${stack.account}:parameter/${normalizedParam}`,
-        ],
+        resources: [agentTokensParamArn],
       })
     );
     this.authorizerFunction.addToRolePolicy(

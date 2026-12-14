@@ -121,6 +121,17 @@ describe("AgentHubStack", () => {
           TABLE_NAME: Match.anyValue(),
           WEB_BUCKET_NAME: Match.anyValue(),
           DISTRIBUTION_ID: Match.anyValue(),
+          AGENT_TOKENS_PARAM_NAME: "/agent-hub/agent-tokens",
+          PERMISSION_CACHE_TTL_SECONDS: "360",
+        }),
+      },
+    });
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Handler: "authorizer.lambda_handler",
+      Environment: {
+        Variables: Match.objectLike({
+          AGENT_TOKENS_PARAM_NAME: "/agent-hub/agent-tokens",
+          TOKEN_CACHE_TTL_SECONDS: "60",
         }),
       },
     });
@@ -144,6 +155,19 @@ describe("AgentHubStack", () => {
           }),
           Match.objectLike({
             Action: "cloudfront:CreateInvalidation",
+          }),
+          Match.objectLike({
+            Action: ["ssm:GetParameter", "ssm:PutParameter"],
+            Resource:
+              "arn:aws:ssm:ap-northeast-1:111122223333:parameter/agent-hub/agent-tokens",
+          }),
+          Match.objectLike({
+            Action: ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"],
+            Condition: {
+              StringEquals: {
+                "kms:ViaService": "ssm.ap-northeast-1.amazonaws.com",
+              },
+            },
           }),
         ]),
       },
