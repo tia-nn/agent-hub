@@ -151,14 +151,14 @@ jq -n \
 個別 Artifact PWA（`/apps/<app_slug>/`）が専用 Lambda を都度書かずに DynamoDB（`PK = APP#<slug>, SK = DATA#<key>`）を読み書きするための共通エンドポイントです。
 
 - **ブラウザ向け（Cognito JWT 保護）**:
-  - 一覧・取得: `GET ${AGENT_HUB_API_BASE_URL}/web/apps/{slug}/records` / `GET .../records/{key}`
-  - 保存・更新: `PUT ${AGENT_HUB_API_BASE_URL}/web/apps/{slug}/records/{key}`
+  - 一覧・取得: `GET ${AGENT_HUB_API_BASE_URL}/web/apps/{slug}/records`（`prefix` / `from`・`to` / `order` / `limit`・`cursor` / `fields` 対応） / `GET .../records/{key}` / `POST .../records/batch-get`
+  - 保存・更新: `PUT .../records/{key}`（完全置換） / `PATCH .../records/{key}`（部分更新） / `POST .../records/batch`（一括書込・削除）
   - 削除: `DELETE ${AGENT_HUB_API_BASE_URL}/web/apps/{slug}/records/{key}`
 - **エージェント向け（Bearer トークン + `allowed_apps` 検証）**:
-  - 一覧・取得・保存・削除: `/agent/apps/{slug}/records`・`/agent/apps/{slug}/records/{key}`
+  - 上記と同じエンドポイントを `/agent/apps/{slug}/records...` で利用可能
 
 ```bash
-# 例: 個別 PWA（/apps/my-tool/）へのレコード登録（allowed_apps に "my-tool" を含むトークン）
+# 例: 個別 PWA（/apps/my-tool/）へのレコード登録（階層キーに ':' も利用可）
 jq -n \
   --arg title "API エラーハンドリング改善" \
   --arg note "backend/ の 409 Conflict 応答を確認する" \
@@ -169,15 +169,29 @@ jq -n \
     status: "open",
     author_agent: $author
   }' | curl -sS --max-time 15 \
-  -X PUT "${AGENT_HUB_API_BASE_URL}/agent/apps/my-tool/records/item-20261209-001" \
+  -X PUT "${AGENT_HUB_API_BASE_URL}/agent/apps/my-tool/records/item:2026-12-15:001" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
   -d @-
 
-# 例: 個別 PWA レコード一覧を取得
-curl -sS --max-time 15 \
+# 例: prefix + 降順 + ページング + fields 射影で最新 20 件のみ取得（--compressed で gzip 圧縮）
+curl -sS --compressed --max-time 15 \
   -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
-  "${AGENT_HUB_API_BASE_URL}/agent/apps/my-tool/records"
+  "${AGENT_HUB_API_BASE_URL}/agent/apps/my-tool/records?prefix=item:&order=desc&limit=20&fields=title,status"
+
+# 例: 部分更新（PATCH）で既読フラグだけ 1 往復で更新
+curl -sS --max-time 15 \
+  -X PATCH "${AGENT_HUB_API_BASE_URL}/agent/apps/my-tool/records/item:2026-12-15:001" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  -d '{"status":"done"}'
+
+# 例: バッチ書き込み（最大 100 件一括）
+curl -sS --max-time 15 \
+  -X POST "${AGENT_HUB_API_BASE_URL}/agent/apps/my-tool/records/batch" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  -d '{"put":[{"key":"item:2026-12-15:002","data":{"title":"新作B","read":false}}],"delete":["item:2026-12-01:001"]}'
 ```
 
 ### 2.4 個別 Artifact PWA バンドル API（AWS ログイン不要デプロイ・取得・削除）

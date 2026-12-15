@@ -82,6 +82,7 @@ describe("AgentHubStack", () => {
       values[0].Properties.CorsConfiguration.AllowOrigins;
     expect(allowOrigins.length).toBe(1);
     expect(allowOrigins).not.toContain("*");
+    expect(values[0].Properties.CorsConfiguration.AllowMethods).toContain("PATCH");
   });
 
   test("CloudWatch Logs の保持期間（14日）が API/Authorizer 双方に設定されていること", () => {
@@ -93,7 +94,7 @@ describe("AgentHubStack", () => {
   });
 
   test("/web/{proxy+} と /agent/{proxy+} のルートおよび Authorizer が定義されていること", () => {
-    for (const method of ["GET", "POST", "PUT", "DELETE"]) {
+    for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
       template.hasResourceProperties("AWS::ApiGatewayV2::Route", {
         RouteKey: `${method} /web/{proxy+}`,
         AuthorizationType: "JWT",

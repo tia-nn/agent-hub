@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import base64
 import binascii
+import gzip
 import json
 from typing import Any
+
+GZIP_MIN_BYTES = 1024
 
 
 def json_response(
@@ -81,3 +84,54 @@ def get_query_params(event: dict[str, Any]) -> dict[str, str]:
     if not isinstance(params, dict):
         return {}
     return {str(k): str(v) for k, v in params.items() if v is not None}
+
+
+def accepts_gzip(event: dict[str, Any]) -> bool:
+    """リクエストが gzip 圧縮レスポンスを受理可能かを判定する。"""
+    headers = event.get("headers")
+    if not isinstance(headers, dict):
+        return False
+    for k, v in headers.items():
+        if str(k).lower() == "accept-encoding" and isinstance(v, str):
+            for token in v.split(","):
+                encoding = token.split(";", 1)[0].strip().lower()
+                if encoding == "gzip":
+                    return True
+    return False
+
+
+def maybe_compress_response(
+    event: dict[str, Any],
+    response: dict[str, Any],
+    min_bytes: int = GZIP_MIN_BYTES,
+) -> dict[str, Any]:
+    """条件を満たす HTTP API v2.0 レスポンスを gzip 圧縮して返す。"""
+    if response.get("isBase64Encoded"):
+        return response
+    body = response.get("body")
+    if not isinstance(body, str) or not accepts_gzip(event):
+        return response
+
+    headers = dict(response.get("headers") or {})
+    if any(str(k).lower() == "content-encoding" for k in headers):
+        return response
+
+    raw_bytes = body.encode("utf-8")
+    if len(raw_bytes) < min_bytes:
+        return response
+
+    compressed = gzip.compress(raw_bytes)
+    headers["Content-Encoding"] = "gzip"
+    existing_vary = next(
+        (v for k, v in headers.items() if str(k).lower() == "vary"), None
+    )
+    if existing_vary is None:
+        headers["Vary"] = "Accept-Encoding"
+    elif "accept-encoding" not in str(existing_vary).lower():
+        headers["Vary"] = f"{existing_vary}, Accept-Encoding"
+
+    updated = dict(response)
+    updated["headers"] = headers
+    updated["body"] = base64.b64encode(compressed).decode("ascii")
+    updated["isBase64Encoded"] = True
+    return updated

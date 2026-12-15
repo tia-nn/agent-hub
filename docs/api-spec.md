@@ -95,9 +95,13 @@
 
 | 項目 | 制約・許可値 |
 | :--- | :--- |
-| `id` / `key` | `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`（1〜128 文字） |
+| `id` | `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`（1〜128 文字） |
+| `key`（アプリレコード） | `^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$`（1〜128 文字、階層キー用に `:` 許可） |
 | `app_slug` | `^[a-z0-9][a-z0-9-]{0,63}$`（小文字英数字とハイフン 1〜64 文字） |
 | `title` | 空でない文字列（最大 512 文字、前後空白トリム） |
+
+### 3.4 レスポンス圧縮（gzip）
+- リクエストヘッダー `Accept-Encoding` に `gzip` を含み、かつ JSON レスポンス本文が `1024 bytes` 以上の場合、Lambda 側で gzip 圧縮（`Content-Encoding: gzip`, `Vary: Accept-Encoding`, `isBase64Encoded: true`）して返却します。
 | `author_agent` | 空でない文字列（最大 128 文字、前後空白トリム） |
 | `status` | `"draft"` / `"active"` / `"archived"`（新規既定 `"active"`） |
 | `sensitivity` | `"public"` / `"private_cloud"` のみ（新規既定 `"private_cloud"`。`local` / `credential` 等は `400` 拒否） |
@@ -250,17 +254,39 @@ S3 の `apps/{slug}/` 配下を管理し、更新・削除時に CloudFront（`/
 
 ## 7. アプリ汎用データ API（[app_records.py](../backend/src/handlers/app_records.py)）
 
-DynamoDB の `PK = APP#<slug>, SK = DATA#<key>` を操作します（`allowed_apps` 認可）。楽観ロックは未実装で、`PUT` は無条件上書きです。
+DynamoDB の `PK = APP#<slug>, SK = DATA#<key>` を操作します（`allowed_apps` 認可）。楽観ロックは未実装で、`PUT` / `PATCH` / `batch` は上書きまたはマージ更新です。
 
 ### `GET /{channel}/apps/{slug}/records`
-- **レスポンス `200 OK`**: `{"app_slug": "<slug>", "items": [Record...]}`（ページングなし・全件返却）
+- **クエリパラメータ（すべて任意）**:
+  - `prefix`: `key` の前方一致（`begins_with(SK, 'DATA#' + prefix)`）。`from` / `to` と同時指定は `400`。
+  - `from` / `to`: `key` の範囲指定（`SK BETWEEN`）。`from > to` は `400`。
+  - `order`: `asc`（既定） / `desc`（`SK` 降順）。
+  - `limit`: `1〜500` の整数（既定 `100`）。
+  - `cursor`: 前回レスポンスの `next_cursor`（Base64URL 不透明カーソル。別アプリ・不正形式は `400`）。
+  - `fields`: 取得するトップレベル属性名のカンマ区切り指定（最大 30 件、DynamoDB `ProjectionExpression` で転送量削減。`app_slug`・`key` は常時含まれます）。
+- **レスポンス `200 OK`**: `{"app_slug": "<slug>", "items": [Record...], "next_cursor": "<cursor>|null"}`
 
 ### `GET /{channel}/apps/{slug}/records/{key}`
 - **レスポンス `200 OK`**: `{"item": Record}`（存在しない場合は `404 NOT_FOUND`）
 
 ### `PUT /{channel}/apps/{slug}/records/{key}`
 - **リクエストボディ**: 任意の JSON オブジェクト（UTF-8 シリアライズ後 **300KB 上限**）。システム予約キー（`PK`, `SK`, `GSI1PK`, `GSI1SK`, `app_slug`, `key`, `created_at`, `updated_at`）は自動管理され、リクエスト内の同名キーは無視されます。
-- **レスポンス `200 OK`**: `{"item": Record}`（既存レコードがある場合は `created_at` を保持）
+- **レスポンス `200 OK`**: `{"item": Record}`（既存レコードがある場合は `created_at` を保持し、それ以外の属性は完全置換）
+
+### `PATCH /{channel}/apps/{slug}/records/{key}`
+- **リクエストボディ**: 更新したいトップレベル属性の JSON オブジェクト（UTF-8 **300KB 上限**、予約キー除外後に 1 属性以上必須）。
+- **動作**: DynamoDB `UpdateItem` 1 往復で指定属性のみをマージ更新（`created_at` は `if_not_exists` で自動設定、`updated_at` を更新。未存在キーでも upsert 作成）。
+- **レスポンス `200 OK`**: `{"item": Record}`（更新後の全属性を返却）
+
+### `POST /{channel}/apps/{slug}/records/batch`
+- **リクエストボディ**: `{"put": [{"key": "...", "data": {...}}], "delete": ["..."]}`（`put` / `delete` 合計 **1〜100 件**、同一リクエスト内のキー重複は `400`、各 `data` は 300KB 上限）。
+- **動作**: 25 件ずつ `BatchWriteItem` で一括書き込み・削除（`put` は無条件上書き、`created_at` / `updated_at` ともに現在時刻を設定）。
+- **レスポンス `200 OK`**: `{"app_slug": "<slug>", "put_count": N, "deleted_count": M}`
+
+### `POST /{channel}/apps/{slug}/records/batch-get`
+- **リクエストボディ**: `{"keys": ["k1", "k2"], "fields": ["title", "price"]}`（`keys` は **1〜100 件**、`fields` は任意）。
+- **動作**: `BatchGetItem` で一括取得し、指定キー順の `items` と未存在キーの `missing_keys` を返却。
+- **レスポンス `200 OK`**: `{"app_slug": "<slug>", "items": [Record...], "missing_keys": ["..."]}`
 
 ### `DELETE /{channel}/apps/{slug}/records/{key}`
 - **レスポンス `200 OK`**: `{"deleted": true, "app_slug": "<slug>", "key": "<key>"}`

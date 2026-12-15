@@ -401,6 +401,107 @@ class MotoIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(code_del_again, 404)
 
+    def test_app_records_extensions_with_real_dynamodb(self) -> None:
+        ddb = boto3.client("dynamodb", **_AWS_KWARGS)
+        _create_table(ddb)
+
+        # 1. BatchWriteItem（コロン入りキー + 30件チャンク分割）
+        puts = [
+            {"key": f"item:2026-12-{i:02d}:001", "data": {"title": f"新作{i}", "read": False}}
+            for i in range(1, 28)
+        ]
+        puts.append({"key": "config:shops", "data": {"shops": ["store-a"]}})
+        code_bw, body_bw = self._call_app(
+            ddb,
+            make_agent_event(
+                "POST",
+                "/agent/apps/shop/records/batch",
+                {"put": puts},
+                allowed_apps=["shop"],
+            ),
+        )
+        self.assertEqual(code_bw, 200)
+        self.assertEqual(body_bw["put_count"], 28)
+
+        # 2. prefix + order=desc + limit + cursor + fields（実 DynamoDB Query）
+        code_q1, body_q1 = self._call_app(
+            ddb,
+            make_web_event(
+                "GET",
+                "/web/apps/shop/records",
+                query={"prefix": "item:", "order": "desc", "limit": "5", "fields": "title"},
+            ),
+        )
+        self.assertEqual(code_q1, 200)
+        self.assertEqual(len(body_q1["items"]), 5)
+        self.assertEqual(body_q1["items"][0]["key"], "item:2026-12-27:001")
+        self.assertEqual(set(body_q1["items"][0].keys()), {"app_slug", "key", "title"})
+        self.assertIsNotNone(body_q1["next_cursor"])
+
+        code_q2, body_q2 = self._call_app(
+            ddb,
+            make_web_event(
+                "GET",
+                "/web/apps/shop/records",
+                query={
+                    "prefix": "item:",
+                    "order": "desc",
+                    "limit": "5",
+                    "cursor": body_q1["next_cursor"],
+                },
+            ),
+        )
+        self.assertEqual(code_q2, 200)
+        self.assertEqual(body_q2["items"][0]["key"], "item:2026-12-22:001")
+
+        # 3. from / to 範囲検索（実 DynamoDB BETWEEN）
+        code_rng, body_rng = self._call_app(
+            ddb,
+            make_web_event(
+                "GET",
+                "/web/apps/shop/records",
+                query={"from": "item:2026-12-10:001", "to": "item:2026-12-12:001"},
+            ),
+        )
+        self.assertEqual(code_rng, 200)
+        self.assertEqual(
+            [x["key"] for x in body_rng["items"]],
+            ["item:2026-12-10:001", "item:2026-12-11:001", "item:2026-12-12:001"],
+        )
+
+        # 4. PATCH 部分更新（実 DynamoDB UpdateItem + if_not_exists + ALL_NEW）
+        code_p, body_p = self._call_app(
+            ddb,
+            make_web_event(
+                "PATCH",
+                "/web/apps/shop/records/item:2026-12-27:001",
+                {"read": True},
+            ),
+        )
+        self.assertEqual(code_p, 200)
+        self.assertEqual(body_p["item"]["title"], "新作27")
+        self.assertTrue(body_p["item"]["read"])
+
+        # 5. BatchGetItem（存在キー + 未存在キー + fields 射影）
+        code_bg, body_bg = self._call_app(
+            ddb,
+            make_web_event(
+                "POST",
+                "/web/apps/shop/records/batch-get",
+                {
+                    "keys": ["item:2026-12-27:001", "item:9999-99-99:001", "config:shops"],
+                    "fields": ["title", "read", "shops"],
+                },
+            ),
+        )
+        self.assertEqual(code_bg, 200)
+        self.assertEqual(
+            [x["key"] for x in body_bg["items"]],
+            ["item:2026-12-27:001", "config:shops"],
+        )
+        self.assertTrue(body_bg["items"][0]["read"])
+        self.assertEqual(body_bg["missing_keys"], ["item:9999-99-99:001"])
+
     def test_app_bundles_with_real_s3(self) -> None:
         s3 = boto3.client("s3", **_AWS_KWARGS)
         cf = InMemoryCloudFrontClient()

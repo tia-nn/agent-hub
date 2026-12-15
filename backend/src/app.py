@@ -9,7 +9,7 @@ from urllib.parse import unquote
 
 from common.auth_context import AuthContext, extract_auth_context
 from common.ddb import get_dynamodb_client
-from common.http import error_response
+from common.http import error_response, maybe_compress_response
 from common.validation import ValidationError
 from handlers import (
     app_bundles,
@@ -140,14 +140,24 @@ def _dispatch(
     if len(rest) == 3 and rest[0] == "apps" and rest[2] == "records":
         slug = rest[1]
         if method == "GET":
-            return app_records.list_records(_ddb(), table_name, auth, slug)
+            return app_records.list_records(_ddb(), table_name, auth, slug, event)
 
     if len(rest) == 4 and rest[0] == "apps" and rest[2] == "records":
         slug, key = rest[1], rest[3]
+        if method == "POST" and key == "batch":
+            return app_records.batch_write_records(
+                _ddb(), table_name, auth, slug, event, now_fn
+            )
+        if method == "POST" and key == "batch-get":
+            return app_records.batch_get_records(_ddb(), table_name, auth, slug, event)
         if method == "GET":
             return app_records.get_record(_ddb(), table_name, auth, slug, key)
         if method == "PUT":
             return app_records.put_record(
+                _ddb(), table_name, auth, slug, key, event, now_fn
+            )
+        if method == "PATCH":
+            return app_records.patch_record(
                 _ddb(), table_name, auth, slug, key, event, now_fn
             )
         if method == "DELETE":
@@ -278,7 +288,7 @@ def lambda_handler(
     resolved_table = table_name or os.environ.get("TABLE_NAME", "agent-hub-items")
 
     try:
-        return _dispatch(
+        response = _dispatch(
             method=method,
             channel=channel,
             rest=parts[1:],
@@ -295,9 +305,10 @@ def lambda_handler(
             agent_tokens_param_name=agent_tokens_param_name,
         )
     except ValidationError as exc:
-        return error_response(400, "VALIDATION_ERROR", str(exc))
+        response = error_response(400, "VALIDATION_ERROR", str(exc))
     except Exception:
         logger.exception("予期しないエラーが発生しました")
-        return error_response(
+        response = error_response(
             500, "INTERNAL_SERVER_ERROR", "サーバー内部エラーが発生しました"
         )
+    return maybe_compress_response(event, response)

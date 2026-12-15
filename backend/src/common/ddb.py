@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import math
+import os
 import time
 from typing import Any
 
@@ -19,6 +20,11 @@ def get_dynamodb_client() -> Any:
 
         _ddb_client = boto3.client("dynamodb")
     return _ddb_client
+
+
+# Lambda Init フェーズの CPU バーストを活かしてコールドスタート時の遅延を抑える
+if os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
+    get_dynamodb_client()
 
 
 def now_epoch() -> int:

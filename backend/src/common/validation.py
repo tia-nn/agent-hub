@@ -19,7 +19,7 @@ MAX_BODY_BYTES = 300 * 1024
 
 ID_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$")
 SLUG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
-KEY_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$")
+KEY_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$")
 
 
 class ValidationError(Exception):
@@ -143,7 +143,7 @@ def validate_key(value: Any) -> str:
     """アプリレコードキーの形式を検証する。"""
     if not isinstance(value, str) or not KEY_PATTERN.match(value):
         raise ValidationError(
-            "key は先頭英数字・以降英数字/._- の 1〜128 文字で指定してください"
+            "key は先頭英数字・以降英数字/._:- の 1〜128 文字で指定してください"
         )
     return value
 

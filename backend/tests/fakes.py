@@ -127,8 +127,9 @@ class InMemoryDynamoDBClient:
         ConditionExpression: str | None = None,
         ExpressionAttributeNames: dict[str, str] | None = None,
         ExpressionAttributeValues: dict[str, Any] | None = None,
+        ReturnValues: str = "NONE",
     ) -> dict[str, Any]:
-        """SET / REMOVE を含む基本的な UpdateExpression をインメモリで再現する。"""
+        """SET（if_not_exists 含む）/ REMOVE を含む基本的な UpdateExpression をインメモリで再現する。"""
         table = self._table(TableName)
         pk = Key["PK"]["S"]
         sk = Key["SK"]["S"]
@@ -163,15 +164,79 @@ class InMemoryDynamoDBClient:
 
         for op, body in clauses:
             if op == "SET":
-                for assign in body.split(","):
+                # if_not_exists(a, b) 内のカンマを誤分割しないよう括弧深さを考慮する
+                assignments: list[str] = []
+                buf: list[str] = []
+                depth = 0
+                for ch in body:
+                    if ch == "(":
+                        depth += 1
+                    elif ch == ")":
+                        depth -= 1
+                    if ch == "," and depth == 0:
+                        assignments.append("".join(buf))
+                        buf = []
+                    else:
+                        buf.append(ch)
+                if buf:
+                    assignments.append("".join(buf))
+
+                for assign in assignments:
                     lhs, rhs = [p.strip() for p in assign.split("=", 1)]
                     attr = names.get(lhs, lhs)
-                    existing[attr] = copy.deepcopy(values[rhs])
+                    if rhs.startswith("if_not_exists(") and rhs.endswith(")"):
+                        inner = rhs[len("if_not_exists(") : -1]
+                        target_tok, fallback_tok = [p.strip() for p in inner.split(",", 1)]
+                        target_attr = names.get(target_tok, target_tok)
+                        if target_attr not in existing:
+                            existing[attr] = copy.deepcopy(values[fallback_tok])
+                    else:
+                        existing[attr] = copy.deepcopy(values[rhs])
             elif op == "REMOVE":
                 for raw_attr in body.split(","):
                     attr = names.get(raw_attr.strip(), raw_attr.strip())
                     existing.pop(attr, None)
+        if ReturnValues == "ALL_NEW":
+            return {"Attributes": copy.deepcopy(existing)}
         return {}
+
+    def _apply_projection(
+        self,
+        item: dict[str, Any],
+        projection_expr: str | None,
+        expr_names: dict[str, str] | None,
+    ) -> dict[str, Any]:
+        if not projection_expr:
+            return copy.deepcopy(item)
+        names = expr_names or {}
+        allowed = {names.get(tok.strip(), tok.strip()) for tok in projection_expr.split(",")}
+        return {k: copy.deepcopy(v) for k, v in item.items() if k in allowed}
+
+    def batch_write_item(self, RequestItems: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+        for table_name, requests in RequestItems.items():
+            table = self._table(table_name)
+            for req in requests:
+                if "PutRequest" in req:
+                    item = req["PutRequest"]["Item"]
+                    table[(item["PK"]["S"], item["SK"]["S"])] = copy.deepcopy(item)
+                elif "DeleteRequest" in req:
+                    key = req["DeleteRequest"]["Key"]
+                    table.pop((key["PK"]["S"], key["SK"]["S"]), None)
+        return {"UnprocessedItems": {}}
+
+    def batch_get_item(self, RequestItems: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        responses: dict[str, list[dict[str, Any]]] = {}
+        for table_name, spec in RequestItems.items():
+            table = self._table(table_name)
+            proj = spec.get("ProjectionExpression")
+            names = spec.get("ExpressionAttributeNames")
+            found: list[dict[str, Any]] = []
+            for key in spec.get("Keys", []):
+                item = table.get((key["PK"]["S"], key["SK"]["S"]))
+                if item is not None:
+                    found.append(self._apply_projection(item, proj, names))
+            responses[table_name] = found
+        return {"Responses": responses, "UnprocessedKeys": {}}
 
     def transact_write_items(self, TransactItems: list[dict[str, Any]]) -> dict[str, Any]:
         reasons: list[dict[str, str]] = []
@@ -220,6 +285,8 @@ class InMemoryDynamoDBClient:
         ScanIndexForward: bool = True,
         ExclusiveStartKey: dict[str, Any] | None = None,
         Limit: int | None = None,
+        ProjectionExpression: str | None = None,
+        ExpressionAttributeNames: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         table = self._table(TableName)
         matched: list[dict[str, Any]] = []
@@ -235,10 +302,18 @@ class InMemoryDynamoDBClient:
             )
         else:
             target_pk = ExpressionAttributeValues[":pk"]["S"]
-            sk_prefix = ExpressionAttributeValues[":sk_prefix"]["S"]
-            for item in table.values():
-                if item["PK"]["S"] == target_pk and item["SK"]["S"].startswith(sk_prefix):
-                    matched.append(copy.deepcopy(item))
+            if "BETWEEN" in KeyConditionExpression:
+                sk_from = ExpressionAttributeValues[":sk_from"]["S"]
+                sk_to = ExpressionAttributeValues[":sk_to"]["S"]
+                for item in table.values():
+                    sk_val = item["SK"]["S"]
+                    if item["PK"]["S"] == target_pk and sk_from <= sk_val <= sk_to:
+                        matched.append(copy.deepcopy(item))
+            else:
+                sk_prefix = ExpressionAttributeValues[":sk_prefix"]["S"]
+                for item in table.values():
+                    if item["PK"]["S"] == target_pk and item["SK"]["S"].startswith(sk_prefix):
+                        matched.append(copy.deepcopy(item))
             matched.sort(key=lambda x: x["SK"]["S"], reverse=not ScanIndexForward)
 
         # 実 DynamoDB と同様に、ExclusiveStartKey は直前に読んだアイテムのキーとして扱う
@@ -254,11 +329,15 @@ class InMemoryDynamoDBClient:
                 raise ValueError("ExclusiveStartKey に一致するアイテムがありません")
         size = self.page_size if Limit is None else min(self.page_size, Limit)
         end = start + size
-        page = matched[start:end]
+        raw_page = matched[start:end]
+        page = [
+            self._apply_projection(item, ProjectionExpression, ExpressionAttributeNames)
+            for item in raw_page
+        ]
         result: dict[str, Any] = {"Items": page}
         if end < len(matched):
             key_names = ("PK", "SK", "GSI1PK", "GSI1SK") if IndexName == "GSI1" else ("PK", "SK")
-            result["LastEvaluatedKey"] = {k: copy.deepcopy(page[-1][k]) for k in key_names}
+            result["LastEvaluatedKey"] = {k: copy.deepcopy(raw_page[-1][k]) for k in key_names}
         return result
 
 
@@ -385,11 +464,13 @@ def make_web_event(
     body: dict[str, Any] | str | None = None,
     query: dict[str, str] | None = None,
     sub: str | None = "user-sub-001",
+    headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Cognito JWT Authorizer 経由の HTTP API v2.0 イベントを生成する。"""
     event: dict[str, Any] = {
         "rawPath": path,
         "queryStringParameters": query,
+        "headers": headers or {},
         "requestContext": {
             "http": {"method": method},
             "authorizer": {"jwt": {"claims": {"sub": sub}}} if sub else {},
