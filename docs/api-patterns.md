@@ -105,7 +105,7 @@ jq -n \
   --arg id "art-20261209-001" \
   --arg title "agent-hub 管理画面 PWA" \
   --arg author "antigravity" \
-  --arg body $'# agent-hub 管理画面\n\nArtifacts / Memory の 2タブ統合 PWA。' \
+  --arg body $'# agent-hub 管理画面\n\nArtifacts / Memory / 権限の 3タブ統合 PWA。' \
   '{
     id: $id,
     title: $title,

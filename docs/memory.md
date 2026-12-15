@@ -23,22 +23,21 @@ Memory は `role_scopes` によってロール間の可視性を厳格に分離�
 
 | メモリ区分 | `role_scopes` | `sensitivity` / 保存先 | 扱う内容の例・運用方針 |
 | :--- | :--- | :--- | :--- |
-| **全ロール共通** | `["shared"]` | `private_cloud`（AWS DynamoDB）<br>※公開可能な基本方針のみ GitHub `memory/context.md`（`public`） | 回答スタイル、言語方針、自分の大枠プロファイル、横断目標 |
+| **全ロール共通** | `["shared"]` | `private_cloud`（AWS DynamoDB）<br>※公開可能な基本方針のみ GitHub `memory/context.md`（`public`） | 回答スタイル、言語方針、自分の大枠プロファイル、横断目標、複数プロジェクト横断の技術方針・共通環境メモ（※`coding` は `shared` 扱い） |
 | **秘書ロール限定** | `["secretary"]` | `private_cloud`（AWS DynamoDB）<br>※認証情報は各ツール独自管理（保存禁止） | 日常の予定傾向、生活習慣、人間関係メモ、外部サービス連携の前提 |
 | **無検閲ロール限定** | `["uncensored"]` | `private_cloud`（AWS DynamoDB、極秘相談含む正本。認証情報は保存禁止） | 創作の世界観・キャラ設定、表現制約緩和が要る思考実験や個人・極秘相談の文脈 |
-| **コーディング横断** | `["coding"]` | `private_cloud`（AWS DynamoDB、最小限） | 複数プロジェクト横断の技術方針・共通環境メモのみ |
 
 ※`task` ロール（Gemini Tasks）は現時点で AWS API へ直接アクセスできないため、Memory の `role_scopes` は非対応（対象外）としています。Gemini Tasks の成果物を AWS へ残す場合は、回収側のエージェントが自身の許可ロールまたは `shared` で保存します。
 
 ### 個別プロジェクト記憶の委譲方針（`coding` ロール）
-- **個別プロジェクト固有のコーディング記憶は Antigravity ネイティブの仕組みへ委譲** し、`agent-hub` の `coding` メモリには重複登録しません。
-- `agent-hub` 側の `coding` メモリには、複数プロジェクトを横断する最小限の技術方針・共通環境メモのみを保持します。
+- **個別プロジェクト固有のコーディング記憶は Antigravity ネイティブの仕組みへ委譲** し、`agent-hub` のメモリには重複登録しません。
+- `agent-hub` 側の `shared` メモリには、複数プロジェクトを横断する最小限の技術方針・共通環境メモのみを保持します（`coding` 専用の `role_scopes` は廃止し `shared` 扱い）。
 
 ### API 層でのロール権限チェック（実装：[backend/src/common/auth_context.py](../backend/src/common/auth_context.py)）
 - **エージェント向け（`/agent/*`）**: Lambda Authorizer が Bearer トークンに紐づく `allowed_roles` を付与します。
   - **読込（`can_read_roles`）**: アイテムの `role_scopes` と `allowed_roles` に 1 つ以上重なりがあれば許可。
   - **書込（`can_write_roles`）**: アイテムの `role_scopes` すべてが `allowed_roles` に包含されている場合のみ許可（更新時は変更前・変更後双方を検証し、権限外ロールへの改変・漏洩を防止）。
-- **ブラウザ向け（`/web/*`）**: 個人専用 Cognito ユーザーは全ロール（`shared` / `secretary` / `coding` / `uncensored`）の閲覧・編集・ロールバックが可能です。
+- **ブラウザ向け（`/web/*`）**: 個人専用 Cognito ユーザーは全ロール（`shared` / `secretary` / `uncensored`）の閲覧・編集・ロールバックが可能です。
 
 ---
 
@@ -100,7 +99,7 @@ sequenceDiagram
 | `author_agent` | 必須 | `antigravity` / `meta-muse` / `openclaw-local` / `user`（最大 128 文字） |
 | `status` | 任意（既定 `active`） | `draft` → `active` → `archived` |
 | `sensitivity` | 任意（既定 `private_cloud`） | `public` / `private_cloud`（これ以外の値は `400` 拒否） |
-| `role_scopes` | **必須** | `["shared"]` / `["secretary"]` / `["coding"]` / `["uncensored"]` の 1 件以上（`task` は AWS 非接続のため対象外） |
+| `role_scopes` | **必須** | `["shared"]` / `["secretary"]` / `["uncensored"]` の 1 件以上（`coding` は `shared` 扱い、`task` は AWS 非接続のため対象外） |
 | `tier` | 任意（既定 `on_demand`） | `core`（常時読込） / `on_demand`（必要時のみ読込） |
 | `version` | 自動管理 | 楽観ロック用整数（新規は `1`、更新・ロールバックごとに `+1`） |
 | `tags` | 任意 | タグ文字列配列（重複自動除去） |

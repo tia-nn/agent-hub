@@ -16,7 +16,7 @@ updated_at: YYYY-MM-DDTHH:MM:SS+09:00
 <!--
   本テンプレートの frontmatter 項目（および本文 Markdown）は、
   AWS DynamoDB 登録時のメタデータ属性（SK = META）・body_md としても共通利用します。
-  - role_scopes: ["shared"] / ["secretary"] / ["coding"] / ["uncensored"]（必須・可視性分離）
+  - role_scopes: ["shared"] / ["secretary"] / ["uncensored"]（必須・可視性分離。※coding は shared 扱い）
   - tier: core（常時読込） / on_demand（必要時のみ読込）
   - version: 楽観ロック用整数（新規作成は 1。更新時は expected_version を指定し、旧版は VER#000001 形式で TTL 約 3 ヶ月〔90日〕退避）
   - sensitivity: public（GitHub 公開可）/ private_cloud（AWS 個人クラウド限定）※クレデンシャル・接続秘匿情報は各環境で独自管理し、Memory には記載しない
