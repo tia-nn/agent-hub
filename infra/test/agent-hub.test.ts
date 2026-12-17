@@ -85,11 +85,11 @@ describe("AgentHubStack", () => {
     expect(values[0].Properties.CorsConfiguration.AllowMethods).toContain("PATCH");
   });
 
-  test("CloudWatch Logs の保持期間（14日）が API/Authorizer 双方に設定されていること", () => {
+  test("CloudWatch Logs の保持期間（14日）が API/Authorizer/Batch すべてに設定されていること", () => {
     template.resourcePropertiesCountIs(
       "AWS::Logs::LogGroup",
       { RetentionInDays: 14 },
-      2
+      3
     );
   });
 
@@ -174,6 +174,108 @@ describe("AgentHubStack", () => {
       },
     });
   });
+
+  test("BatchConstruct が既定 DISABLED・最小権限・DynamoDB 権限なしで構成されること", () => {
+    // BatchFunction: Python 3.13 ARM64 / 512MB / 300s、resultAppSlug 未指定のため環境変数なし
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Handler: "batch_probe.lambda_handler",
+      Runtime: "python3.13",
+      Architectures: ["arm64"],
+      MemorySize: 512,
+      Timeout: 300,
+      Environment: Match.absent(),
+    });
+
+    // EventBridge Scheduler: 既定 DISABLED / Asia/Tokyo / cron(30 5 * * ? *) / FlexibleTimeWindow OFF
+    template.hasResourceProperties("AWS::Scheduler::Schedule", {
+      Name: "agent-hub-batch-probe",
+      State: "DISABLED",
+      ScheduleExpression: "cron(30 5 * * ? *)",
+      ScheduleExpressionTimezone: "Asia/Tokyo",
+      FlexibleTimeWindow: {
+        Mode: "OFF",
+      },
+      Target: Match.objectLike({
+        Input: JSON.stringify({ job_id: "scheduled-probe", targets: [] }),
+        RetryPolicy: {
+          MaximumRetryAttempts: 0,
+          MaximumEventAgeInSeconds: 300,
+        },
+      }),
+    });
+
+    // Scheduler ロール: scheduler.amazonaws.com が SourceAccount/SourceArn 条件付きで Assume し、対象 Lambda の InvokeFunction のみ許可
+    const roles = template.findResources("AWS::IAM::Role");
+    const schedulerRoleEntry = Object.entries(roles).find(([logicalId]) =>
+      logicalId.includes("BatchSchedulerRole")
+    );
+    expect(schedulerRoleEntry).toBeDefined();
+    const [schedulerRoleLogicalId, schedulerRoleResource] = schedulerRoleEntry!;
+    expect(
+      schedulerRoleResource.Properties.AssumeRolePolicyDocument.Statement
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          Action: "sts:AssumeRole",
+          Effect: "Allow",
+          Principal: { Service: "scheduler.amazonaws.com" },
+          Condition: {
+            StringEquals: {
+              "aws:SourceAccount": "111122223333",
+              "aws:SourceArn": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    { Ref: "AWS::Partition" },
+                    ":scheduler:ap-northeast-1:111122223333:schedule/default/agent-hub-batch-probe",
+                  ],
+                ],
+              },
+            },
+          },
+        }),
+      ])
+    );
+
+    const policies = template.findResources("AWS::IAM::Policy");
+    const schedulerPolicies = Object.values(policies).filter((pol) =>
+      (pol.Properties.Roles ?? []).some(
+        (r: { Ref?: string }) => r.Ref === schedulerRoleLogicalId
+      )
+    );
+    expect(schedulerPolicies.length).toBe(1);
+    expect(schedulerPolicies[0].Properties.PolicyDocument.Statement).toEqual([
+      expect.objectContaining({
+        Action: "lambda:InvokeFunction",
+        Effect: "Allow",
+      }),
+    ]);
+
+    // resultAppSlug 未指定時、BatchFunction のロールに DynamoDB 権限が付与されていないこと
+    const batchRoleEntry = Object.entries(roles).find(([logicalId]) =>
+      logicalId.includes("BatchFunctionServiceRole")
+    );
+    expect(batchRoleEntry).toBeDefined();
+    const [batchRoleLogicalId] = batchRoleEntry!;
+    const batchPolicies = Object.values(policies).filter((pol) =>
+      (pol.Properties.Roles ?? []).some(
+        (r: { Ref?: string }) => r.Ref === batchRoleLogicalId
+      )
+    );
+    for (const pol of batchPolicies) {
+      for (const stmt of pol.Properties.PolicyDocument.Statement) {
+        const actions = Array.isArray(stmt.Action) ? stmt.Action : [stmt.Action];
+        expect(
+          actions.some((a: string) => a.toLowerCase().startsWith("dynamodb:"))
+        ).toBe(false);
+      }
+    }
+
+    template.hasOutput("BatchFunctionName", {});
+    template.hasOutput("BatchScheduleName", { Value: "agent-hub-batch-probe" });
+    template.hasOutput("BatchScheduleState", { Value: "DISABLED" });
+  });
 });
 
 describe("AgentHubStack (CloudFront Signed Cookies 有効時)", () => {
@@ -255,5 +357,200 @@ describe("AgentHubStack (CloudFront Signed Cookies 有効時)", () => {
     template.hasOutput("CloudFrontAuthEnabled", { Value: "true" });
     template.hasOutput("CloudFrontKeyPairId", {});
     template.hasOutput("CloudFrontSigningKeyParamName", {});
+  });
+});
+
+describe("AgentHubStack (BatchConstruct オプション指定時)", () => {
+  let template: Template;
+
+  beforeAll(() => {
+    const app = new cdk.App();
+    const stack = new AgentHubStack(app, "TestBatchEnabledStack", {
+      env: { account: "111122223333", region: "ap-northeast-1" },
+      cognitoDomainPrefix: "agent-hub-test-batch",
+      batchScheduleName: "custom-batch-probe",
+      batchScheduleExpression: "rate(1 day)",
+      batchScheduleEnabled: true,
+      batchScheduleInput: {
+        job_id: "daily-poc",
+        targets: [{ name: "sample", url: "https://example.com/" }],
+      },
+      batchResultAppSlug: "batch-probe-poc",
+    });
+    template = Template.fromStack(stack);
+  });
+
+  test("resultAppSlug 指定時に環境変数と LeadingKeys 条件付き PutItem 権限が付与されること", () => {
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Handler: "batch_probe.lambda_handler",
+      Environment: {
+        Variables: {
+          RESULT_APP_SLUG: "batch-probe-poc",
+          TABLE_NAME: Match.anyValue(),
+        },
+      },
+    });
+
+    const roles = template.findResources("AWS::IAM::Role");
+    const batchRoleEntry = Object.entries(roles).find(([logicalId]) =>
+      logicalId.includes("BatchFunctionServiceRole")
+    );
+    expect(batchRoleEntry).toBeDefined();
+    const [batchRoleLogicalId] = batchRoleEntry!;
+
+    const policies = template.findResources("AWS::IAM::Policy");
+    const batchPolicies = Object.values(policies).filter((pol) =>
+      (pol.Properties.Roles ?? []).some(
+        (r: { Ref?: string }) => r.Ref === batchRoleLogicalId
+      )
+    );
+    expect(batchPolicies.length).toBe(1);
+    expect(batchPolicies[0].Properties.PolicyDocument.Statement).toEqual([
+      expect.objectContaining({
+        Action: "dynamodb:PutItem",
+        Effect: "Allow",
+        Condition: {
+          "ForAllValues:StringEquals": {
+            "dynamodb:LeadingKeys": ["APP#batch-probe-poc"],
+          },
+        },
+      }),
+    ]);
+
+    template.hasResourceProperties("AWS::Scheduler::Schedule", {
+      Name: "custom-batch-probe",
+      State: "ENABLED",
+      ScheduleExpression: "rate(1 day)",
+      ScheduleExpressionTimezone: "Asia/Tokyo",
+      Target: Match.objectLike({
+        Input: JSON.stringify({
+          job_id: "daily-poc",
+          targets: [{ name: "sample", url: "https://example.com/" }],
+        }),
+        RetryPolicy: {
+          MaximumRetryAttempts: 0,
+          MaximumEventAgeInSeconds: 300,
+        },
+      }),
+    });
+
+    // scheduleName 変更時に BatchSchedulerRole の aws:SourceArn も追随すること
+    const schedulerRoleEntry = Object.entries(roles).find(([logicalId]) =>
+      logicalId.includes("BatchSchedulerRole")
+    );
+    expect(schedulerRoleEntry).toBeDefined();
+    expect(
+      schedulerRoleEntry![1].Properties.AssumeRolePolicyDocument.Statement
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          Condition: {
+            StringEquals: {
+              "aws:SourceAccount": "111122223333",
+              "aws:SourceArn": {
+                "Fn::Join": [
+                  "",
+                  [
+                    "arn:",
+                    { Ref: "AWS::Partition" },
+                    ":scheduler:ap-northeast-1:111122223333:schedule/default/custom-batch-probe",
+                  ],
+                ],
+              },
+            },
+          },
+        }),
+      ])
+    );
+
+    template.hasOutput("BatchScheduleName", { Value: "custom-batch-probe" });
+    template.hasOutput("BatchScheduleState", { Value: "ENABLED" });
+  });
+
+  test("不正な batchResultAppSlug および予約スラッグ hub を指定すると例外が送出されること", () => {
+    for (const badSlug of [
+      "",
+      "hub",
+      "Invalid_Slug",
+      "-leading-hyphen",
+      "a".repeat(65),
+    ]) {
+      const app = new cdk.App();
+      expect(
+        () =>
+          new AgentHubStack(app, "BadBatchSlugStack", {
+            env: { account: "111122223333", region: "ap-northeast-1" },
+            cognitoDomainPrefix: "agent-hub-test-bad-slug",
+            batchResultAppSlug: badSlug,
+          })
+      ).toThrow(/resultAppSlug/);
+    }
+  });
+
+  test("不正な batchScheduleExpression・scheduleInput サイズ超過・有効化時 targets 空を拒否すること", () => {
+    for (const badExpr of ["", "every 5 minutes", "cron()", "invalid(1 day)"]) {
+      const app = new cdk.App();
+      expect(
+        () =>
+          new AgentHubStack(app, "BadScheduleExprStack", {
+            env: { account: "111122223333", region: "ap-northeast-1" },
+            cognitoDomainPrefix: "agent-hub-test-bad-expr",
+            batchScheduleExpression: badExpr,
+          })
+      ).toThrow(/scheduleExpression/);
+    }
+
+    // 16KB を超える scheduleInput は拒否されること
+    {
+      const app = new cdk.App();
+      expect(
+        () =>
+          new AgentHubStack(app, "HugeScheduleInputStack", {
+            env: { account: "111122223333", region: "ap-northeast-1" },
+            cognitoDomainPrefix: "agent-hub-test-huge-input",
+            batchScheduleInput: {
+              job_id: "huge",
+              padding: "x".repeat(17 * 1024),
+            },
+          })
+      ).toThrow(/scheduleInput/);
+    }
+
+    // batchScheduleEnabled=true で targets が空または省略（他ペイロードキーなし）は拒否されること
+    for (const badInput of [
+      undefined,
+      { job_id: "empty", targets: [] },
+      { job_id: "missing-targets" },
+      {},
+    ]) {
+      const app = new cdk.App();
+      expect(
+        () =>
+          new AgentHubStack(app, "EmptyEnabledTargetsStack", {
+            env: { account: "111122223333", region: "ap-northeast-1" },
+            cognitoDomainPrefix: "agent-hub-test-empty-targets",
+            batchScheduleEnabled: true,
+            batchScheduleInput: badInput,
+          })
+      ).toThrow(/scheduleEnabled/);
+    }
+
+    // 将来の別形式ペイロード（targets 以外の対象指定キーあり）は batchScheduleEnabled=true でも許可されること
+    {
+      const app = new cdk.App();
+      const stack = new AgentHubStack(app, "FuturePayloadEnabledStack", {
+        env: { account: "111122223333", region: "ap-northeast-1" },
+        cognitoDomainPrefix: "agent-hub-test-future-payload",
+        batchScheduleEnabled: true,
+        batchScheduleInput: {
+          job_id: "future-master",
+          target_source: "ddb:sites-master",
+        },
+      });
+      Template.fromStack(stack).hasResourceProperties(
+        "AWS::Scheduler::Schedule",
+        { State: "ENABLED" }
+      );
+    }
   });
 });
