@@ -6,6 +6,7 @@ import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
 import { Construct } from "constructs";
 import { ApiConstruct } from "./constructs/api-construct";
 import { AuthConstruct } from "./constructs/auth-construct";
+import { BatchConstruct } from "./constructs/batch-construct";
 import { DataConstruct } from "./constructs/data-construct";
 import { WebConstruct } from "./constructs/web-construct";
 
@@ -19,6 +20,16 @@ export interface AgentHubStackProps extends StackProps {
   readonly cloudfrontSigningKeyParamName?: string;
   /** CloudFront Signed Cookies の有効期限（秒・既定 30 日） */
   readonly cloudfrontCookieTtlSeconds?: number;
+  /** バッチプローブの EventBridge Scheduler 名（既定: agent-hub-batch-probe） */
+  readonly batchScheduleName?: string;
+  /** バッチプローブの EventBridge Scheduler 式（既定: cron(30 5 * * ? *)） */
+  readonly batchScheduleExpression?: string;
+  /** バッチプローブのスケジュール有効化フラグ（既定: false = DISABLED） */
+  readonly batchScheduleEnabled?: boolean;
+  /** バッチプローブのスケジュール実行時ペイロード */
+  readonly batchScheduleInput?: Record<string, unknown>;
+  /** バッチプローブ実行結果を DynamoDB アプリレコードへ保存する際の app_slug */
+  readonly batchResultAppSlug?: string;
 }
 
 /**
@@ -65,6 +76,15 @@ export class AgentHubStack extends Stack {
       cloudfrontSigningKeyParamName: props.cloudfrontSigningKeyParamName,
       cloudfrontCookieTtlSeconds: props.cloudfrontCookieTtlSeconds,
       sessionHttpApi,
+    });
+
+    const batch = new BatchConstruct(this, "Batch", {
+      table: data.table,
+      scheduleName: props.batchScheduleName,
+      scheduleExpression: props.batchScheduleExpression,
+      scheduleEnabled: props.batchScheduleEnabled,
+      scheduleInput: props.batchScheduleInput,
+      resultAppSlug: props.batchResultAppSlug,
     });
 
     // フロントエンド公開設定は Git に直書きせず、デプロイ時に shared/config.json として生成配備する
@@ -144,5 +164,17 @@ export class AgentHubStack extends Stack {
         description: "CloudFront 署名用秘密鍵 SSM パラメータ名",
       });
     }
+    new CfnOutput(this, "BatchFunctionName", {
+      value: batch.batchFunction.functionName,
+      description: "汎用バッチプローブ Lambda 関数名",
+    });
+    new CfnOutput(this, "BatchScheduleName", {
+      value: batch.scheduleName,
+      description: "汎用バッチプローブ EventBridge Scheduler 名",
+    });
+    new CfnOutput(this, "BatchScheduleState", {
+      value: batch.scheduleState,
+      description: "汎用バッチプローブ EventBridge Scheduler 状態（ENABLED / DISABLED）",
+    });
   }
 }

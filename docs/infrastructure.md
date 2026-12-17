@@ -36,7 +36,12 @@ flowchart TB
         DDB["DynamoDB agent-hub-items（PAY_PER_REQUEST・TTL: ttl・GSI1・RETAIN）"]
         SSM["SSM Parameter Store（/agent-hub/agent-tokens SecureString）"]
         KMS["AWS KMS（ssm.ap-northeast-1経由のみDecrypt許可）"]
-        Logs["CloudWatch Logs（ApiFunction / AuthorizerFunction 各14日保持）"]
+        Logs["CloudWatch Logs（Api / Authorizer / Batch 各14日保持）"]
+    end
+
+    subgraph BatchLayer["バッチ層（EventBridge Scheduler + BatchFunction）"]
+        Sched["EventBridge Scheduler（既定 DISABLED・Asia/Tokyo）"]
+        BatchFn["BatchFunction（Python 3.13 ARM64・512MB・Timeout 5m）"]
     end
 
     Browser -->|"HTTPS 静的配信"| CF
@@ -62,6 +67,10 @@ flowchart TB
     ApiFn -->|"CreateInvalidation（対象Distribution限定）"| CF
     ApiFn -.-> Logs
     LambdaAuth -.-> Logs
+
+    Sched -->|"InvokeFunction（有効化時）"| BatchFn
+    BatchFn -.->|"PutItem（resultAppSlug指定時のみ・PK限定）"| DDB
+    BatchFn -.-> Logs
 ```
 
 ---
@@ -72,7 +81,7 @@ flowchart TB
 
 循環参照を回避するため、`AgentHubStack` 内で以下の **一方向依存** で Construct を組み立てています。
 
-`DataConstruct` → `WebConstruct` → `AuthConstruct` → `ApiConstruct` → `WebDeployment`（`BucketDeployment`）
+`DataConstruct` → `WebConstruct` → `AuthConstruct` → `ApiConstruct` → `WebDeployment`（`BucketDeployment`）、および `DataConstruct` → `BatchConstruct`
 
 | Construct | 定義ファイル | 主なリソース・設定 | RemovalPolicy |
 | :--- | :--- | :--- | :--- |
@@ -80,6 +89,7 @@ flowchart TB
 | **`WebConstruct`** | [web-construct.ts](../infra/lib/constructs/web-construct.ts) | S3 バケット（OAC・パブリックアクセス全面ブロック・`S3_MANAGED` 暗号化・SSL 強制）、CloudFront Distribution（`defaultRootObject: apps/hub/index.html`・`CACHING_OPTIMIZED`）、CloudFront Function（JS 2.0）、Response Headers Policy | S3: `RETAIN` |
 | **`AuthConstruct`** | [auth-construct.ts](../infra/lib/constructs/auth-construct.ts) | Cognito User Pool（`Essentials` ティア・セルフサインアップ無効・メールサインイン・TOTP MFA 必須・SMS 無効・パスワード 12 文字以上大小英数字）、Hosted UI ドメイン、PKCE クライアント（`generateSecret: false`、コールバック `/auth/callback` 集約、ログアウト `/apps/hub/`） | `RETAIN` |
 | **`ApiConstruct`** | [api-construct.ts](../infra/lib/constructs/api-construct.ts) | API Gateway HTTP API（`agent-hub-http-api`）、`ApiFunction`（Python 3.13 / ARM64 / 256MB / 30s）、`AuthorizerFunction`（Python 3.13 / ARM64 / 256MB / 10s）、Cognito JWT Authorizer（`/web/{proxy+}`）、Lambda Authorizer（`/agent/{proxy+}`・Simple レスポンス・5 分キャッシュ）、CloudWatch Logs（14 日保持） | LogGroup: `DESTROY` |
+| **`BatchConstruct`** | [batch-construct.ts](../infra/lib/constructs/batch-construct.ts) | 汎用バッチプローブ `BatchFunction`（Python 3.13 / ARM64 / 512MB / 5 分・`batch_probe.lambda_handler`）、EventBridge Scheduler（既定 `DISABLED`・`Asia/Tokyo`・`cron(30 5 * * ? *)`）、CloudWatch Logs（14 日保持）。詳細は [docs/batch.md](./batch.md) を参照 | LogGroup: `DESTROY` |
 | **`WebDeployment`** | [agent-hub-stack.ts](../infra/lib/agent-hub-stack.ts) | `web/` アセットと動的生成 `shared/config.json` を S3 へ配備（`prune: false`・`Cache-Control: no-cache`・CloudFront `/*` Invalidation） | — |
 
 ### 動的設定ファイル（`shared/config.json`）
@@ -133,6 +143,9 @@ S3 OAC（REST エンドポイント）はサブディレクトリの `index.html
 - **`AuthorizerFunction`**:
   - SSM: 指定パラメータ（既定 `/agent-hub/agent-tokens`）への `ssm:GetParameter` のみ。
   - KMS: `kms:ViaService = ssm.<region>.amazonaws.com` 条件付きの `kms:Decrypt` のみ。
+- **`BatchFunction` / `BatchSchedulerRole`**（詳細は [docs/batch.md](./batch.md)）:
+  - `BatchFunction`: `batchResultAppSlug` 未指定時は DynamoDB 権限なし。指定時は `dynamodb:LeadingKeys = APP#<slug>` 条件付きで `dynamodb:PutItem` のみ許可（予約スラッグ `"hub"` は Construct / Lambda 双方で拒否）。
+  - `BatchSchedulerRole`: `scheduler.amazonaws.com` が `aws:SourceAccount` / `aws:SourceArn` 条件付きで Assume し、対象 `BatchFunction` への `lambda:InvokeFunction` のみ許可。
 - **CORS**: API Gateway HTTP API の `AllowOrigins` は `https://<CloudFrontDomain>` の 1 オリジンのみ許可（`*` 禁止）。
 
 ### 3.4 キャッシュ・デプロイ保護
@@ -157,6 +170,9 @@ S3 OAC（REST エンドポイント）はサブディレクトリの `index.html
 | `CloudFrontAuthEnabled` | `/apps/*` の CloudFront Signed Cookies 保護が有効かどうか（`true` / `false`） |
 | `CloudFrontKeyPairId` | CloudFront PublicKey ID（Signed Cookies 有効時のみ出力） |
 | `CloudFrontSigningKeyParamName` | CloudFront 署名用秘密鍵 SSM パラメータ名（Signed Cookies 有効時のみ出力・既定 `/agent-hub/cloudfront-signing-key`） |
+| `BatchFunctionName` | 汎用バッチプローブ Lambda 関数名（手動 `aws lambda invoke` 参照用） |
+| `BatchScheduleName` | 汎用バッチプローブ EventBridge Scheduler 名（既定 `agent-hub-batch-probe`） |
+| `BatchScheduleState` | 汎用バッチプローブ EventBridge Scheduler 状態（既定 `DISABLED` / 有効化時 `ENABLED`） |
 
 ---
 

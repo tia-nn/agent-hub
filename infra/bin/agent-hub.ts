@@ -56,6 +56,97 @@ if (rawCookieTtl !== undefined) {
   cloudfrontCookieTtlSeconds = parsed;
 }
 
+const rawBatchScheduleName = app.node.tryGetContext("batchScheduleName");
+let batchScheduleName: string | undefined;
+if (rawBatchScheduleName !== undefined) {
+  if (
+    typeof rawBatchScheduleName !== "string" ||
+    !rawBatchScheduleName.trim()
+  ) {
+    throw new Error(
+      `batchScheduleName は空でない文字列で指定してください: ${String(rawBatchScheduleName)}`
+    );
+  }
+  batchScheduleName = rawBatchScheduleName.trim();
+}
+
+const rawBatchScheduleExpression = app.node.tryGetContext(
+  "batchScheduleExpression"
+);
+let batchScheduleExpression: string | undefined;
+if (rawBatchScheduleExpression !== undefined) {
+  if (
+    typeof rawBatchScheduleExpression !== "string" ||
+    !rawBatchScheduleExpression.trim()
+  ) {
+    throw new Error(
+      `batchScheduleExpression は空でない文字列で指定してください: ${String(rawBatchScheduleExpression)}`
+    );
+  }
+  batchScheduleExpression = rawBatchScheduleExpression.trim();
+}
+
+const rawBatchScheduleEnabled = app.node.tryGetContext("batchScheduleEnabled");
+let batchScheduleEnabled: boolean | undefined;
+if (rawBatchScheduleEnabled !== undefined) {
+  if (rawBatchScheduleEnabled === true || rawBatchScheduleEnabled === "true") {
+    batchScheduleEnabled = true;
+  } else if (
+    rawBatchScheduleEnabled === false ||
+    rawBatchScheduleEnabled === "false"
+  ) {
+    batchScheduleEnabled = false;
+  } else {
+    throw new Error(
+      `batchScheduleEnabled は "true" または "false" で指定してください: ${String(rawBatchScheduleEnabled)}`
+    );
+  }
+}
+
+const rawBatchScheduleInputJson = app.node.tryGetContext(
+  "batchScheduleInputJson"
+);
+let batchScheduleInput: Record<string, unknown> | undefined;
+if (rawBatchScheduleInputJson !== undefined) {
+  if (typeof rawBatchScheduleInputJson !== "string") {
+    throw new Error(
+      "batchScheduleInputJson は JSON オブジェクト文字列で指定してください"
+    );
+  }
+  let parsedInput: unknown;
+  try {
+    parsedInput = JSON.parse(rawBatchScheduleInputJson);
+  } catch (err) {
+    throw new Error(
+      `batchScheduleInputJson の JSON パースに失敗しました: ${String(err)}`
+    );
+  }
+  if (
+    typeof parsedInput !== "object" ||
+    parsedInput === null ||
+    Array.isArray(parsedInput)
+  ) {
+    throw new Error(
+      "batchScheduleInputJson は JSON オブジェクト（{}）で指定してください"
+    );
+  }
+  batchScheduleInput = parsedInput as Record<string, unknown>;
+}
+
+const rawBatchResultAppSlug = app.node.tryGetContext("batchResultAppSlug");
+let batchResultAppSlug: string | undefined;
+if (rawBatchResultAppSlug !== undefined) {
+  if (
+    typeof rawBatchResultAppSlug !== "string" ||
+    !rawBatchResultAppSlug.trim()
+  ) {
+    throw new Error(
+      `batchResultAppSlug は空でない文字列で指定してください: ${String(rawBatchResultAppSlug)}`
+    );
+  }
+  batchResultAppSlug = rawBatchResultAppSlug.trim();
+}
+
 new AgentHubStack(app, "AgentHubStack", {
   env: {
     account: process.env.CDK_DEFAULT_ACCOUNT,
@@ -65,4 +156,9 @@ new AgentHubStack(app, "AgentHubStack", {
   cloudfrontPublicKeyPem,
   cloudfrontSigningKeyParamName,
   cloudfrontCookieTtlSeconds,
+  batchScheduleName,
+  batchScheduleExpression,
+  batchScheduleEnabled,
+  batchScheduleInput,
+  batchResultAppSlug,
 });
