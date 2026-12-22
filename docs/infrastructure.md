@@ -25,18 +25,20 @@ flowchart TB
         HostedUI["Cognito Hosted UI（Authorization Code + PKCE・/auth/callback集約）"]
     end
 
-    subgraph ApiLayer["API 層（API Gateway HTTP API + Lambda 2関数）"]
+    subgraph ApiLayer["API 層（API Gateway HTTP API + Lambda 3関数）"]
         APIGW["API Gateway HTTP API（CORS: CloudFrontオリジンのみ許可）"]
         JwtAuth["Cognito JWT Authorizer（/web/{proxy+}）"]
         LambdaAuth["AuthorizerFunction（Python 3.13 ARM64・/agent/{proxy+}・結果5分キャッシュ）"]
         ApiFn["ApiFunction（Python 3.13 ARM64・256MB・Timeout 30s）"]
+        PushFn["PushSenderFunction（Node.js 24 ARM64・256MB・Timeout 20s・Web Push送信）"]
     end
 
     subgraph DataAndSecrets["データ・シークレット・ログ"]
         DDB["DynamoDB agent-hub-items（PAY_PER_REQUEST・TTL: ttl・GSI1・RETAIN）"]
-        SSM["SSM Parameter Store（/agent-hub/agent-tokens SecureString）"]
+        SSM["SSM Parameter Store（SecureString: /agent-hub/agent-tokens, /agent-hub/vapid-keys 等）"]
+        SSMVapidPub["SSM Parameter Store（String: /agent-hub/vapid-public-key）"]
         KMS["AWS KMS（ssm.ap-northeast-1経由のみDecrypt許可）"]
-        Logs["CloudWatch Logs（ApiFunction / AuthorizerFunction 各14日保持）"]
+        Logs["CloudWatch Logs（Api / Authorizer / PushSender 各14日保持）"]
     end
 
     Browser -->|"HTTPS 静的配信"| CF
@@ -60,8 +62,12 @@ flowchart TB
     ApiFn -->|"CRUD / TransactWriteItems / GSI1"| DDB
     ApiFn -->|"PWAバンドル（apps/*のみ・apps/hub/*は明示Deny）"| S3
     ApiFn -->|"CreateInvalidation（対象Distribution限定）"| CF
+    ApiFn -->|"VAPID 公開鍵取得（String）"| SSMVapidPub
+    ApiFn -->|"Invoke（Web Push 暗号化送信）"| PushFn
+    PushFn -->|"VAPID 鍵取得（SecureString）"| SSM
     ApiFn -.-> Logs
     LambdaAuth -.-> Logs
+    PushFn -.-> Logs
 ```
 
 ---
@@ -79,7 +85,7 @@ flowchart TB
 | **`DataConstruct`** | [data-construct.ts](../infra/lib/constructs/data-construct.ts) | DynamoDB テーブル `agent-hub-items`（`PK` / `SK`、`PAY_PER_REQUEST`、TTL 属性 `ttl`、疎インデックス `GSI1`〔`GSI1PK` / `GSI1SK`・`ALL` 射影〕） | `RETAIN` |
 | **`WebConstruct`** | [web-construct.ts](../infra/lib/constructs/web-construct.ts) | S3 バケット（OAC・パブリックアクセス全面ブロック・`S3_MANAGED` 暗号化・SSL 強制）、CloudFront Distribution（`defaultRootObject: apps/hub/index.html`・`CACHING_OPTIMIZED`）、CloudFront Function（JS 2.0）、Response Headers Policy | S3: `RETAIN` |
 | **`AuthConstruct`** | [auth-construct.ts](../infra/lib/constructs/auth-construct.ts) | Cognito User Pool（`Essentials` ティア・セルフサインアップ無効・メールサインイン・TOTP MFA 必須・SMS 無効・パスワード 12 文字以上大小英数字）、Hosted UI ドメイン、PKCE クライアント（`generateSecret: false`、コールバック `/auth/callback` 集約、ログアウト `/apps/hub/`） | `RETAIN` |
-| **`ApiConstruct`** | [api-construct.ts](../infra/lib/constructs/api-construct.ts) | API Gateway HTTP API（`agent-hub-http-api`）、`ApiFunction`（Python 3.13 / ARM64 / 256MB / 30s）、`AuthorizerFunction`（Python 3.13 / ARM64 / 256MB / 10s）、Cognito JWT Authorizer（`/web/{proxy+}`）、Lambda Authorizer（`/agent/{proxy+}`・Simple レスポンス・5 分キャッシュ）、CloudWatch Logs（14 日保持） | LogGroup: `DESTROY` |
+| **`ApiConstruct`** | [api-construct.ts](../infra/lib/constructs/api-construct.ts) | API Gateway HTTP API（`agent-hub-http-api`）、`ApiFunction`（Python 3.13 / ARM64 / 256MB / 30s）、`AuthorizerFunction`（Python 3.13 / ARM64 / 256MB / 10s）、`PushSenderFunction`（Node.js 24 / ARM64 / 256MB / 20s・Web Push 送信）、Cognito JWT Authorizer（`/web/{proxy+}`）、Lambda Authorizer（`/agent/{proxy+}`・Simple レスポンス・5 分キャッシュ）、CloudWatch Logs（14 日保持） | LogGroup: `DESTROY` |
 | **`WebDeployment`** | [agent-hub-stack.ts](../infra/lib/agent-hub-stack.ts) | `web/` アセットと動的生成 `shared/config.json` を S3 へ配備（`prune: false`・`Cache-Control: no-cache`・CloudFront `/*` Invalidation） | — |
 
 ### 動的設定ファイル（`shared/config.json`）
@@ -130,6 +136,10 @@ S3 OAC（REST エンドポイント）はサブディレクトリの `index.html
   - S3: `s3:ListBucket`（`s3:prefix` が `apps/*` のみ）、`s3:GetObject` / `s3:PutObject` / `s3:DeleteObject`（`<bucket>/apps/*` のみ）。
   - **多層防御（`hub` 保護）**: `<bucket>/apps/hub/*` に対する `s3:PutObject` / `s3:DeleteObject` を **IAM レベルで明示 `Deny`**。
   - CloudFront: 対象 Distribution ARN に対する `cloudfront:CreateInvalidation` のみ。
+  - Lambda / SSM（Web Push）: `PushSenderFunction` への `lambda:InvokeFunction`、および VAPID 公開鍵専用パラメータ（既定 `/agent-hub/vapid-public-key`, `String`）への `ssm:GetParameter` のみ（秘密鍵入りパラメータへはアクセス不可）。
+- **`PushSenderFunction`**:
+  - SSM: VAPID 秘密鍵入りパラメータ（既定 `/agent-hub/vapid-keys`, `SecureString`）への `ssm:GetParameter` のみ。
+  - KMS: `kms:ViaService = ssm.<region>.amazonaws.com` 条件付きの `kms:Decrypt` のみ。
 - **`AuthorizerFunction`**:
   - SSM: 指定パラメータ（既定 `/agent-hub/agent-tokens`）への `ssm:GetParameter` のみ。
   - KMS: `kms:ViaService = ssm.<region>.amazonaws.com` 条件付きの `kms:Decrypt` のみ。
@@ -154,6 +164,8 @@ S3 OAC（REST エンドポイント）はサブディレクトリの `index.html
 | `CognitoDomain` | Cognito Hosted UI ベース URL |
 | `TableName` | DynamoDB テーブル名（既定 `agent-hub-items`） |
 | `AgentTokensParamName` | エージェントトークン格納先 SSM パラメータ名（既定 `/agent-hub/agent-tokens`） |
+| `VapidKeysParamName` | Web Push VAPID 鍵ペア（`SecureString`）格納先 SSM パラメータ名（既定 `/agent-hub/vapid-keys`） |
+| `VapidPublicKeyParamName` | Web Push VAPID 公開鍵（`String`）格納先 SSM パラメータ名（既定 `/agent-hub/vapid-public-key`） |
 | `CloudFrontAuthEnabled` | `/apps/*` の CloudFront Signed Cookies 保護が有効かどうか（`true` / `false`） |
 | `CloudFrontKeyPairId` | CloudFront PublicKey ID（Signed Cookies 有効時のみ出力） |
 | `CloudFrontSigningKeyParamName` | CloudFront 署名用秘密鍵 SSM パラメータ名（Signed Cookies 有効時のみ出力・既定 `/agent-hub/cloudfront-signing-key`） |
@@ -229,3 +241,6 @@ aws cognito-idp admin-create-user \
    ```bash
    ./infra/scripts/deploy_pwa.sh <app-slug> <source-dir> [--profile PROFILE] [--region ap-northeast-1] [--stack AgentHubStack]
    ```
+
+### 5.5 PWA プッシュ通知用 VAPID 鍵の初回登録
+PWA プッシュ通知を有効化する場合は、[infra/scripts/generate_vapid_keys.mjs](../infra/scripts/generate_vapid_keys.mjs)（`--subject` 必須）で鍵ペアを生成し、出力手順に従って公開鍵専用パラメータ（既定 `/agent-hub/vapid-public-key`, `String`）と秘密鍵入りパラメータ（既定 `/agent-hub/vapid-keys`, `SecureString`・一時ファイル経由 `--cli-input-json` 推奨）の 2 つを SSM Parameter Store へ登録します。詳細は [docs/push-notifications.md](./push-notifications.md) を参照してください。

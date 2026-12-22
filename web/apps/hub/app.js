@@ -101,6 +101,16 @@
     document.getElementById("btn-login").hidden = loggedIn;
     document.getElementById("btn-logout").hidden = !loggedIn;
     document.getElementById("btn-refresh").hidden = !loggedIn;
+    const pushBtn = document.getElementById("btn-push-toggle");
+    if (pushBtn) {
+      pushBtn.hidden = !loggedIn;
+      if (!loggedIn) {
+        pushBtn.disabled = true;
+        pushBtn.textContent = "通知: 確認中...";
+        pushBtn.classList.remove("btn-push-on");
+        pushBtn.setAttribute("aria-pressed", "false");
+      }
+    }
   }
 
   function switchTab(tabName) {
@@ -1871,6 +1881,10 @@
       )
     );
     document.getElementById("btn-refresh").addEventListener("click", loadAllData);
+    const pushBtn = document.getElementById("btn-push-toggle");
+    if (pushBtn) {
+      pushBtn.addEventListener("click", togglePushSubscription);
+    }
 
     document.getElementById("artifact-role-filter").addEventListener("change", (e) => {
       state.artifactRoleFilter = e.target.value;
@@ -1921,17 +1935,95 @@
     document.getElementById("btn-versions-done").addEventListener("click", closeVersions);
   }
 
+  let pushSubscribed = false;
+
+  function updatePushButtonUi(status) {
+    const btn = document.getElementById("btn-push-toggle");
+    if (!btn) {
+      return;
+    }
+    if (!status || !status.supported) {
+      pushSubscribed = false;
+      btn.textContent = "通知: 非対応";
+      btn.disabled = true;
+      btn.classList.remove("btn-push-on");
+      btn.setAttribute("aria-pressed", "false");
+      btn.title = "このブラウザ環境ではプッシュ通知を利用できません";
+      return;
+    }
+    if (status.permission === "denied") {
+      pushSubscribed = false;
+      btn.textContent = "通知: 拒否";
+      btn.disabled = false;
+      btn.classList.remove("btn-push-on");
+      btn.setAttribute("aria-pressed", "false");
+      btn.title = "ブラウザのサイト設定で通知が拒否されています";
+      return;
+    }
+    pushSubscribed = Boolean(status.subscribed);
+    btn.disabled = false;
+    btn.textContent = pushSubscribed ? "通知: ON" : "通知: OFF";
+    btn.classList.toggle("btn-push-on", pushSubscribed);
+    btn.setAttribute("aria-pressed", String(pushSubscribed));
+    btn.title = pushSubscribed
+      ? "クリックして agent-hub のプッシュ通知を OFF にします"
+      : "クリックして agent-hub のプッシュ通知を ON にします";
+  }
+
+  async function refreshPushStatus() {
+    if (!window.AgentHubPush) {
+      updatePushButtonUi({ supported: false });
+      return;
+    }
+    try {
+      const status = await window.AgentHubPush.getStatus("hub");
+      updatePushButtonUi(status);
+    } catch (_) {
+      updatePushButtonUi({ supported: false });
+    }
+  }
+
+  async function togglePushSubscription() {
+    const btn = document.getElementById("btn-push-toggle");
+    if (!btn || !window.AgentHubPush) {
+      return;
+    }
+    btn.disabled = true;
+    try {
+      if (pushSubscribed) {
+        const nextStatus = await window.AgentHubPush.unsubscribe("hub");
+        updatePushButtonUi(nextStatus);
+        if (nextStatus && nextStatus.warning) {
+          showToast(nextStatus.warning, true);
+        } else {
+          showToast("プッシュ通知を OFF にしました", false);
+        }
+      } else {
+        const nextStatus = await window.AgentHubPush.subscribe("hub");
+        updatePushButtonUi(nextStatus);
+        showToast("プッシュ通知を ON にしました", false);
+      }
+    } catch (err) {
+      if (await handleAuthError(err)) {
+        return;
+      }
+      showToast((err && err.message) || "通知設定の変更に失敗しました", true);
+      await refreshPushStatus();
+    }
+  }
+
   function registerServiceWorker() {
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker
+      return navigator.serviceWorker
         .register("/apps/hub/sw.js", { scope: "/apps/hub/" })
         .catch(() => undefined);
     }
+    return Promise.resolve();
   }
 
   async function init() {
     bindEvents();
-    registerServiceWorker();
+    const swPromise = registerServiceWorker();
 
     const token = await window.AgentHubAuth.getValidAccessToken().catch(() => null);
     if (!token) {
@@ -1939,7 +2031,14 @@
       return;
     }
     setAuthView(true);
-    await loadAllData();
+    const pushInitPromise = (async () => {
+      await swPromise;
+      if (window.AgentHubPush) {
+        await window.AgentHubPush.syncSubscription("hub").catch(() => undefined);
+      }
+      await refreshPushStatus();
+    })();
+    await Promise.all([loadAllData(), pushInitPromise]);
   }
 
   document.addEventListener("DOMContentLoaded", init);

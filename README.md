@@ -33,6 +33,7 @@
 - **REST API 仕様書**: [docs/api-spec.md](./docs/api-spec.md)（実行例・CLI 集: [docs/api-patterns.md](./docs/api-patterns.md)）
 - **エージェント間タスク移譲の仕組みと基準**: [docs/agent-delegation.md](./docs/agent-delegation.md)
 - **Artifacts の仕組み**: [docs/artifacts.md](./docs/artifacts.md)
+- **PWA プッシュ通知基盤**: [docs/push-notifications.md](./docs/push-notifications.md)
 - **Memory の仕組み**: [docs/memory.md](./docs/memory.md)
 
 ---
@@ -51,6 +52,7 @@ agent-hub/
 │   ├── api-patterns.md               # API・CLI 呼び出し・同期コマンドリファレンス（クックブック）
 │   ├── agent-delegation.md           # エージェント間タスク移譲の仕組みと基準
 │   ├── artifacts.md                  # Artifacts（軽量独立 PWA / doc・汎用データ API）の仕組み
+│   ├── push-notifications.md         # PWA プッシュ通知基盤（Web Push / VAPID・導入・API）
 │   ├── memory.md                     # Memory（ロール可視性・楽観ロック・履歴/ロールバック）の仕組み
 │   └── implementation-plan.md        # AWS 個人専用クラウド 実装プラン（構築完了記録）
 ├── .agents/skills/                   # 全エージェント共通スキル

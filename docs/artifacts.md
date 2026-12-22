@@ -29,6 +29,8 @@ https://<cloudfront-domain>/
 ├── shared/
 │   ├── auth.css                # 公開認証ページ共通スタイル
 │   ├── auth.js                 # 全 PWA 共通の PKCE 認証・Signed Cookies 管理・apiFetch クライアント
+│   ├── push.js                 # 全 PWA 共通の Web Push 購読管理クライアント（AgentHubPush）
+│   ├── push-sw.js              # 各 PWA の Service Worker から importScripts する共通プッシュ受信処理
 │   ├── config.json             # CDK デプロイ時に動的生成（API URL / Cognito / Signed Cookies 設定）
 │   └── vendor/                 # セルフホスト済み marked / DOMPurify（外部 CDN 依存なし）
 ├── web/
@@ -220,6 +222,7 @@ Artifact の機密レベル（`public` / `private_cloud`）と、ソースコー
 - AWS インフラ構成図・運用ガイド: [docs/infrastructure.md](./infrastructure.md)
 - REST API 仕様書: [docs/api-spec.md](./api-spec.md)
 - API 呼び出し例: [docs/api-patterns.md](./api-patterns.md)
+- PWA プッシュ通知基盤: [docs/push-notifications.md](./push-notifications.md)
 - Memory の仕組み: [docs/memory.md](./memory.md)
 - タスク移譲の仕組みと基準: [docs/agent-delegation.md](./agent-delegation.md)
 - Artifacts スキル: [.agents/skills/agent-hub-artifacts/SKILL.md](../.agents/skills/agent-hub-artifacts/SKILL.md)

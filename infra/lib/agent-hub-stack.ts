@@ -13,6 +13,10 @@ export interface AgentHubStackProps extends StackProps {
   readonly tableName?: string;
   readonly cognitoDomainPrefix?: string;
   readonly agentTokensParamName?: string;
+  /** Web Push VAPID 鍵ペア JSON（秘密鍵含む）を格納する SSM パラメータ名 */
+  readonly vapidParamName?: string;
+  /** Web Push VAPID 公開鍵（String）のみを格納する SSM パラメータ名 */
+  readonly vapidPublicKeyParamName?: string;
   /** CloudFront Signed Cookies 検証用公開鍵 PEM（指定時のみ /apps/* を認証必須にする） */
   readonly cloudfrontPublicKeyPem?: string;
   /** CloudFront 署名用秘密鍵 PEM を格納する SSM パラメータ名 */
@@ -61,6 +65,8 @@ export class AgentHubStack extends Stack {
       webBucket: web.bucket,
       distribution: web.distribution,
       agentTokensParamName: props.agentTokensParamName,
+      vapidParamName: props.vapidParamName,
+      vapidPublicKeyParamName: props.vapidPublicKeyParamName,
       cloudfrontKeyPairId: web.publicKey?.publicKeyId,
       cloudfrontSigningKeyParamName: props.cloudfrontSigningKeyParamName,
       cloudfrontCookieTtlSeconds: props.cloudfrontCookieTtlSeconds,
@@ -80,7 +86,11 @@ export class AgentHubStack extends Stack {
 
     const webDir = path.join(__dirname, "../../web");
     if (fs.existsSync(webDir)) {
-      sources.unshift(s3deploy.Source.asset(webDir));
+      sources.unshift(
+        s3deploy.Source.asset(webDir, {
+          exclude: ["**/*.test.mjs", "**/*.test.js"],
+        })
+      );
     }
 
     // アプリシェル更新を即反映させるため no-cache を付与し、
@@ -129,6 +139,14 @@ export class AgentHubStack extends Stack {
     new CfnOutput(this, "AgentTokensParamName", {
       value: api.agentTokensParamName,
       description: "エージェントトークン用 SSM パラメータ名",
+    });
+    new CfnOutput(this, "VapidKeysParamName", {
+      value: api.vapidParamName,
+      description: "Web Push VAPID 鍵ペア（SecureString）用 SSM パラメータ名",
+    });
+    new CfnOutput(this, "VapidPublicKeyParamName", {
+      value: api.vapidPublicKeyParamName,
+      description: "Web Push VAPID 公開鍵（String）用 SSM パラメータ名",
     });
     new CfnOutput(this, "CloudFrontAuthEnabled", {
       value: String(web.cloudfrontAuthEnabled),

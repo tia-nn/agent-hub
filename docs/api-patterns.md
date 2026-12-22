@@ -293,6 +293,30 @@ curl -sS "${AGENT_HUB_API_BASE_URL}/agent/permission-requests?status=pending" \
   -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" | jq .
 ```
 
+### 2.7 PWA プッシュ通知送信（`POST /agent/apps/{slug}/push/send`）
+
+`allowed_apps` に許可されたアプリ（`hub` 以外は一致する有効 PWA Artifact 全件の `role_scopes` 読込権限も必要。`hub` は予約 slug のため `allowed_apps: ["*"]` のエージェントのみ送信可）の購読ブラウザへ通知を送信します（詳細・セットアップは [docs/push-notifications.md](./push-notifications.md)）。`url` は自アプリ配下（`/apps/{slug}/` 始まり）のみ指定でき、通知 JSON 全体の上限は UTF-8 3,993 バイトです。通知本文へ `credential`・`local` の情報を含めないでください。
+
+```bash
+jq -n \
+  --arg title "新着チェック完了" \
+  --arg body "対象アイテムに 2 件の更新があります" \
+  --arg url "/apps/my-tool/" \
+  --arg tag "my-tool-update" \
+  '{
+    title: $title,
+    body: $body,
+    url: $url,
+    tag: $tag,
+    ttl: 86400,
+    urgency: "normal"
+  }' | curl -sS --max-time 25 \
+  -X POST "${AGENT_HUB_API_BASE_URL}/agent/apps/my-tool/push/send" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${AGENT_HUB_API_TOKEN}" \
+  -d @-
+```
+
 ---
 
 ## 3. OpenClaw（ローカル）同期 CLI 呼び出し

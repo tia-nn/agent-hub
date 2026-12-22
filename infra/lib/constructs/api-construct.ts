@@ -21,6 +21,12 @@ export interface ApiConstructProps {
   readonly distribution: cloudfront.IDistribution;
   /** エージェントトークン定義を格納する SSM Parameter Store 名 */
   readonly agentTokensParamName?: string;
+  /** Web Push VAPID 鍵ペア JSON（秘密鍵含む）を格納する SSM Parameter Store 名 */
+  readonly vapidParamName?: string;
+  /** Web Push VAPID 公開鍵（String）のみを格納する SSM Parameter Store 名 */
+  readonly vapidPublicKeyParamName?: string;
+  /** VAPID 鍵キャッシュ TTL（秒・既定 300） */
+  readonly vapidCacheTtlSeconds?: number;
   /** CloudFront Signed Cookies 用の Key Pair ID（指定時のみ /web/auth/session が有効化） */
   readonly cloudfrontKeyPairId?: string;
   /** CloudFront 署名用秘密鍵 PEM を格納する SSM Parameter Store 名 */
@@ -31,14 +37,35 @@ export interface ApiConstructProps {
   readonly sessionHttpApi?: apigwv2.HttpApi;
 }
 
+const SSM_PARAM_NAME_PATTERN = /^\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
+
+function validateSsmParamName(value: string, propName: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    throw new Error(`${propName} は空文字にできません`);
+  }
+  if (
+    !SSM_PARAM_NAME_PATTERN.test(trimmed) ||
+    trimmed.split("/").some((seg) => seg === "." || seg === "..")
+  ) {
+    throw new Error(
+      `${propName} は先頭 '/' 始まりの有効な SSM パラメータパスで指定してください: ${value}`
+    );
+  }
+  return trimmed;
+}
+
 /**
- * API Gateway HTTP API + Lambda 2 関数（API 本体・Authorizer）構成。
+ * API Gateway HTTP API + Lambda 3 関数（API 本体・Authorizer・Web Push 送信）構成。
  */
 export class ApiConstruct extends Construct {
   public readonly httpApi: apigwv2.HttpApi;
   public readonly apiFunction: lambda.Function;
   public readonly authorizerFunction: lambda.Function;
+  public readonly pushSenderFunction: lambda.Function;
   public readonly agentTokensParamName: string;
+  public readonly vapidParamName: string;
+  public readonly vapidPublicKeyParamName: string;
   public readonly cloudfrontSigningKeyParamName: string;
 
   constructor(scope: Construct, id: string, props: ApiConstructProps) {
@@ -46,11 +73,42 @@ export class ApiConstruct extends Construct {
 
     const stack = Stack.of(this);
     this.agentTokensParamName =
-      props.agentTokensParamName ?? "/agent-hub/agent-tokens";
+      props.agentTokensParamName !== undefined
+        ? validateSsmParamName(props.agentTokensParamName, "agentTokensParamName")
+        : "/agent-hub/agent-tokens";
+    this.vapidParamName =
+      props.vapidParamName !== undefined
+        ? validateSsmParamName(props.vapidParamName, "vapidParamName")
+        : "/agent-hub/vapid-keys";
+    this.vapidPublicKeyParamName =
+      props.vapidPublicKeyParamName !== undefined
+        ? validateSsmParamName(
+            props.vapidPublicKeyParamName,
+            "vapidPublicKeyParamName"
+          )
+        : "/agent-hub/vapid-public-key";
+    if (this.vapidParamName === this.vapidPublicKeyParamName) {
+      throw new Error(
+        "vapidParamName と vapidPublicKeyParamName には別々の SSM パラメータ名を指定してください"
+      );
+    }
     this.cloudfrontSigningKeyParamName =
-      props.cloudfrontSigningKeyParamName ?? "/agent-hub/cloudfront-signing-key";
+      props.cloudfrontSigningKeyParamName !== undefined
+        ? validateSsmParamName(
+            props.cloudfrontSigningKeyParamName,
+            "cloudfrontSigningKeyParamName"
+          )
+        : "/agent-hub/cloudfront-signing-key";
+
+    const vapidCacheTtlSeconds = props.vapidCacheTtlSeconds ?? 300;
+    if (!Number.isInteger(vapidCacheTtlSeconds) || vapidCacheTtlSeconds < 0) {
+      throw new Error(
+        `vapidCacheTtlSeconds は 0 以上の整数で指定してください: ${String(props.vapidCacheTtlSeconds)}`
+      );
+    }
 
     const backendSrcPath = path.join(__dirname, "../../../backend/src");
+    const pushSenderPath = path.join(__dirname, "../../../backend/push-sender");
 
     // CloudWatch Logs の無期限蓄積を防ぐため 14 日保持を明示設定する
     const apiLogGroup = new logs.LogGroup(this, "ApiFunctionLogGroup", {
@@ -67,6 +125,31 @@ export class ApiConstruct extends Construct {
       }
     );
 
+    const pushSenderLogGroup = new logs.LogGroup(
+      this,
+      "PushSenderFunctionLogGroup",
+      {
+        retention: logs.RetentionDays.TWO_WEEKS,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }
+    );
+
+    this.pushSenderFunction = new lambda.Function(this, "PushSenderFunction", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      architecture: lambda.Architecture.ARM_64,
+      handler: "index.handler",
+      code: lambda.Code.fromAsset(pushSenderPath, {
+        exclude: ["*.test.mjs"],
+      }),
+      memorySize: 256,
+      timeout: Duration.seconds(20),
+      logGroup: pushSenderLogGroup,
+      environment: {
+        VAPID_PARAM_NAME: this.vapidParamName,
+        VAPID_CACHE_TTL_SECONDS: String(vapidCacheTtlSeconds),
+      },
+    });
+
     this.apiFunction = new lambda.Function(this, "ApiFunction", {
       runtime: lambda.Runtime.PYTHON_3_13,
       architecture: lambda.Architecture.ARM_64,
@@ -80,6 +163,9 @@ export class ApiConstruct extends Construct {
         WEB_BUCKET_NAME: props.webBucket.bucketName,
         DISTRIBUTION_ID: props.distribution.distributionId,
         AGENT_TOKENS_PARAM_NAME: this.agentTokensParamName,
+        VAPID_PUBLIC_KEY_PARAM_NAME: this.vapidPublicKeyParamName,
+        VAPID_CACHE_TTL_SECONDS: String(vapidCacheTtlSeconds),
+        PUSH_SENDER_FUNCTION_NAME: this.pushSenderFunction.functionName,
         // API Gateway Authorizer キャッシュ（5分）＋ Authorizer Lambda 内キャッシュ（60秒）の合計最大値
         PERMISSION_CACHE_TTL_SECONDS: "360",
         ...(props.cloudfrontKeyPairId
@@ -150,6 +236,41 @@ export class ApiConstruct extends Construct {
     // SSM Parameter Store の対象パラメータのみ最小権限で読み書き・復号を許可する
     const normalizedParam = this.agentTokensParamName.replace(/^\/+/, "");
     const agentTokensParamArn = `arn:aws:ssm:${stack.region}:${stack.account}:parameter/${normalizedParam}`;
+    const normalizedVapidParam = this.vapidParamName.replace(/^\/+/, "");
+    const vapidParamArn = `arn:aws:ssm:${stack.region}:${stack.account}:parameter/${normalizedVapidParam}`;
+    const normalizedVapidPublicKeyParam = this.vapidPublicKeyParamName.replace(
+      /^\/+/,
+      ""
+    );
+    const vapidPublicKeyParamArn = `arn:aws:ssm:${stack.region}:${stack.account}:parameter/${normalizedVapidPublicKeyParam}`;
+
+    // PushSenderFunction のみ秘密鍵入り VAPID パラメータの読み取り・復号権限を持つ
+    this.pushSenderFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:GetParameter"],
+        resources: [vapidParamArn],
+      })
+    );
+    this.pushSenderFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["kms:Decrypt"],
+        resources: ["*"],
+        conditions: {
+          StringEquals: {
+            "kms:ViaService": `ssm.${stack.region}.amazonaws.com`,
+          },
+        },
+      })
+    );
+
+    // ApiFunction へ PushSenderFunction の Invoke 権限と公開鍵専用 SSM パラメータの読み取り権限のみ付与する
+    this.pushSenderFunction.grantInvoke(this.apiFunction);
+    this.apiFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:GetParameter"],
+        resources: [vapidPublicKeyParamArn],
+      })
+    );
 
     // 管理画面からのエージェント権限承認・取消用に ApiFunction へ対象パラメータのみ読み書きを許可する
     this.apiFunction.addToRolePolicy(

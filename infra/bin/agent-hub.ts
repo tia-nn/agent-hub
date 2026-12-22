@@ -44,6 +44,14 @@ const cloudfrontSigningKeyParamName = app.node.tryGetContext(
   "cloudfrontSigningKeyParamName"
 ) as string | undefined;
 
+const vapidParamName = app.node.tryGetContext("vapidParamName") as
+  | string
+  | undefined;
+
+const vapidPublicKeyParamName = app.node.tryGetContext(
+  "vapidPublicKeyParamName"
+) as string | undefined;
+
 const rawCookieTtl = app.node.tryGetContext("cloudfrontCookieTtlSeconds");
 let cloudfrontCookieTtlSeconds: number | undefined;
 if (rawCookieTtl !== undefined) {
@@ -62,6 +70,8 @@ new AgentHubStack(app, "AgentHubStack", {
     region: process.env.CDK_DEFAULT_REGION ?? "ap-northeast-1",
   },
   cognitoDomainPrefix,
+  vapidParamName,
+  vapidPublicKeyParamName,
   cloudfrontPublicKeyPem,
   cloudfrontSigningKeyParamName,
   cloudfrontCookieTtlSeconds,

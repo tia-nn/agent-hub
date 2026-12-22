@@ -1,7 +1,9 @@
 /* /apps/hub/ 専用 Service Worker（アプリシェルのみ Network-First・API レスポンスは一切キャッシュしない） */
 "use strict";
 
-const CACHE_NAME = "agent-hub-shell-v3";
+importScripts("/shared/push-sw.js");
+
+const CACHE_NAME = "agent-hub-shell-v4";
 const SHELL_PATHS = [
   "/apps/hub/",
   "/apps/hub/index.html",
@@ -9,6 +11,8 @@ const SHELL_PATHS = [
   "/apps/hub/style.css",
   "/apps/hub/manifest.webmanifest",
   "/shared/auth.js",
+  "/shared/push.js",
+  "/shared/push-sw.js",
   "/shared/vendor/marked.min.js",
   "/shared/vendor/purify.min.js",
 ];

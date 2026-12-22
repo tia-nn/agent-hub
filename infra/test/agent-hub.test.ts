@@ -85,11 +85,11 @@ describe("AgentHubStack", () => {
     expect(values[0].Properties.CorsConfiguration.AllowMethods).toContain("PATCH");
   });
 
-  test("CloudWatch Logs の保持期間（14日）が API/Authorizer 双方に設定されていること", () => {
+  test("CloudWatch Logs の保持期間（14日）が API/Authorizer/PushSender に設定されていること", () => {
     template.resourcePropertiesCountIs(
       "AWS::Logs::LogGroup",
       { RetentionInDays: 14 },
-      2
+      3
     );
   });
 
@@ -123,6 +123,9 @@ describe("AgentHubStack", () => {
           WEB_BUCKET_NAME: Match.anyValue(),
           DISTRIBUTION_ID: Match.anyValue(),
           AGENT_TOKENS_PARAM_NAME: "/agent-hub/agent-tokens",
+          VAPID_PUBLIC_KEY_PARAM_NAME: "/agent-hub/vapid-public-key",
+          VAPID_CACHE_TTL_SECONDS: "300",
+          PUSH_SENDER_FUNCTION_NAME: Match.anyValue(),
           PERMISSION_CACHE_TTL_SECONDS: "360",
         }),
       },
@@ -158,6 +161,14 @@ describe("AgentHubStack", () => {
             Action: "cloudfront:CreateInvalidation",
           }),
           Match.objectLike({
+            Action: "lambda:InvokeFunction",
+          }),
+          Match.objectLike({
+            Action: "ssm:GetParameter",
+            Resource:
+              "arn:aws:ssm:ap-northeast-1:111122223333:parameter/agent-hub/vapid-public-key",
+          }),
+          Match.objectLike({
             Action: ["ssm:GetParameter", "ssm:PutParameter"],
             Resource:
               "arn:aws:ssm:ap-northeast-1:111122223333:parameter/agent-hub/agent-tokens",
@@ -173,6 +184,124 @@ describe("AgentHubStack", () => {
         ]),
       },
     });
+
+    // ApiFunction は秘密鍵入り VAPID パラメータ（/agent-hub/vapid-keys）への権限を持たないこと
+    const policies = template.findResources("AWS::IAM::Policy");
+    const apiPolicy = Object.entries(policies).find(([logicalId]) =>
+      logicalId.includes("ApiFunctionServiceRoleDefaultPolicy")
+    );
+    expect(apiPolicy).toBeDefined();
+    const apiStatements: Array<{ Resource?: unknown }> =
+      apiPolicy![1].Properties.PolicyDocument.Statement;
+    const serializedApiStatements = JSON.stringify(apiStatements);
+    expect(serializedApiStatements).not.toContain("parameter/agent-hub/vapid-keys");
+  });
+
+  test("Web Push 送信 Node.js Lambda（ARM64・最小権限）と VAPID 2 パラメータ出力が構成されていること", () => {
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Runtime: "nodejs24.x",
+      Architectures: ["arm64"],
+      Handler: "index.handler",
+      Environment: {
+        Variables: {
+          VAPID_PARAM_NAME: "/agent-hub/vapid-keys",
+          VAPID_CACHE_TTL_SECONDS: "300",
+        },
+      },
+    });
+    template.hasResourceProperties("AWS::IAM::Policy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Action: "ssm:GetParameter",
+            Resource:
+              "arn:aws:ssm:ap-northeast-1:111122223333:parameter/agent-hub/vapid-keys",
+          }),
+          Match.objectLike({
+            Action: "kms:Decrypt",
+            Condition: {
+              StringEquals: {
+                "kms:ViaService": "ssm.ap-northeast-1.amazonaws.com",
+              },
+            },
+          }),
+        ]),
+      },
+    });
+    template.hasOutput("VapidKeysParamName", {
+      Value: "/agent-hub/vapid-keys",
+    });
+    template.hasOutput("VapidPublicKeyParamName", {
+      Value: "/agent-hub/vapid-public-key",
+    });
+  });
+
+  test("vapidParamName / vapidPublicKeyParamName props の上書きと不正値バリデーションが機能すること", () => {
+    const customApp = new cdk.App();
+    const customStack = new AgentHubStack(customApp, "TestCustomVapidStack", {
+      env: { account: "111122223333", region: "ap-northeast-1" },
+      cognitoDomainPrefix: "agent-hub-custom-vapid",
+      vapidParamName: "/custom/vapid-keys",
+      vapidPublicKeyParamName: "/custom/vapid-public-key",
+    });
+    const customTemplate = Template.fromStack(customStack);
+    customTemplate.hasResourceProperties("AWS::Lambda::Function", {
+      Handler: "index.handler",
+      Environment: {
+        Variables: {
+          VAPID_PARAM_NAME: "/custom/vapid-keys",
+          VAPID_CACHE_TTL_SECONDS: "300",
+        },
+      },
+    });
+    customTemplate.hasResourceProperties("AWS::Lambda::Function", {
+      Handler: "app.lambda_handler",
+      Environment: {
+        Variables: Match.objectLike({
+          VAPID_PUBLIC_KEY_PARAM_NAME: "/custom/vapid-public-key",
+        }),
+      },
+    });
+    customTemplate.hasOutput("VapidKeysParamName", {
+      Value: "/custom/vapid-keys",
+    });
+    customTemplate.hasOutput("VapidPublicKeyParamName", {
+      Value: "/custom/vapid-public-key",
+    });
+
+    // 空文字・先頭 '/' なし・ワイルドカード・末尾 '/'・空セグメント・相対パス・空白・同一パラメータ名は拒否
+    for (const badProps of [
+      { vapidParamName: "" },
+      { vapidParamName: "no-leading-slash" },
+      { vapidParamName: "/" },
+      { vapidParamName: "/agent-hub/*" },
+      { vapidParamName: "/agent-hub/vapid-?" },
+      { vapidParamName: "/agent-hub/vapid-keys/" },
+      { vapidParamName: "/agent-hub//vapid-keys" },
+      { vapidParamName: "/agent-hub/../other" },
+      { vapidParamName: "/agent-hub/./other" },
+      { vapidParamName: "/agent-hub/vapid keys" },
+      { vapidPublicKeyParamName: "" },
+      { vapidPublicKeyParamName: "no-leading-slash" },
+      { vapidPublicKeyParamName: "/agent-hub/*" },
+      { vapidPublicKeyParamName: "/agent-hub/vapid-public-key/" },
+      { agentTokensParamName: "/agent-hub/*" },
+      { agentTokensParamName: "/agent-hub/agent-tokens/" },
+      {
+        vapidParamName: "/same/param",
+        vapidPublicKeyParamName: "/same/param",
+      },
+    ]) {
+      const badApp = new cdk.App();
+      expect(
+        () =>
+          new AgentHubStack(badApp, "BadVapidStack", {
+            env: { account: "111122223333", region: "ap-northeast-1" },
+            cognitoDomainPrefix: "agent-hub-bad-vapid",
+            ...badProps,
+          })
+      ).toThrow();
+    }
   });
 });
 
