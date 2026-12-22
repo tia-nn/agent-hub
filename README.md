@@ -34,6 +34,7 @@
 - **エージェント間タスク移譲の仕組みと基準**: [docs/agent-delegation.md](./docs/agent-delegation.md)
 - **Artifacts の仕組み**: [docs/artifacts.md](./docs/artifacts.md)
 - **Memory の仕組み**: [docs/memory.md](./docs/memory.md)
+- **共通スキルの管理・同期規約**: [docs/skills.md](./docs/skills.md)
 
 ---
 
@@ -52,6 +53,7 @@ agent-hub/
 │   ├── agent-delegation.md           # エージェント間タスク移譲の仕組みと基準
 │   ├── artifacts.md                  # Artifacts（軽量独立 PWA / doc・汎用データ API）の仕組み
 │   ├── memory.md                     # Memory（ロール可視性・楽観ロック・履歴/ロールバック）の仕組み
+│   ├── skills.md                     # 共通スキルの管理・同期規約（正本管理・配布・skill.yaml 自動生成）
 │   └── implementation-plan.md        # AWS 個人専用クラウド 実装プラン（構築完了記録）
 ├── .agents/skills/                   # 全エージェント共通スキル
 │   ├── agent-hub-artifacts/          # Artifacts（独立 PWA / doc・バンドル API・汎用データ API）スキル
@@ -63,6 +65,9 @@ agent-hub/
 ├── templates/
 │   ├── artifact.md                   # Artifact テンプレート（GitHub / DynamoDB 共通スキーマ）
 │   └── memory.md                     # Memory テンプレート（DynamoDB 共通スキーマ）
+├── scripts/                          # 共通スキル同期・検証スクリプト
+│   ├── sync_skills.py                # 正本スキルをランタイム向けディレクトリへ symlink 同期・検証する CLI
+│   └── test_sync_skills.py           # sync_skills.py の単体・回帰テスト
 ├── memory/
 │   └── context.md                    # 公開・汎用の基本方針コンテキスト（実データは AWS 管理）
 ├── artifacts/                        # 公開可能な汎用成果物
@@ -79,7 +84,7 @@ agent-hub/
 各エージェント（**Meta Muse** / **OpenClaw ローカル** / **Antigravity**）は、共通スキル経由で本リポジトリの `docs/` を参照して動作します（※**Gemini Tasks** 自体は `git clone`・スキル配置の対象外で、常駐エージェント内のブラウザから直接操作します）。各エージェントの実行環境で以下を行ってください。
 
 1. **リポジトリの clone**: 各環境へ本リポジトリを `git clone` し、clone 先パスを環境変数 `AGENT_HUB_DIR` に設定する。
-2. **共通スキルの配置**: 以下のスキルを、各エージェントのスキル配置先へ配置する（シンボリックリンクまたはコピー）。
+2. **共通スキルの配置**: 以下のスキルを、各エージェントのスキル配置先へ配置する（シンボリックリンクまたはコピー。配置・同期手順と `scripts/sync_skills.py` の使い方は [docs/skills.md](./docs/skills.md) を参照）。
    - [.agents/skills/agent-hub-artifacts/](./.agents/skills/agent-hub-artifacts/SKILL.md)（Artifacts・独立 PWA・汎用データ API）
    - [.agents/skills/agent-hub-delegation/](./.agents/skills/agent-hub-delegation/SKILL.md)（4ロール間のタスク移譲）
    - [.agents/skills/agent-hub-gemini-tasks/](./.agents/skills/agent-hub-gemini-tasks/SKILL.md)（常駐エージェント〔Meta Muse / OpenClaw ローカル〕用：ブラウザからの Gemini Tasks 直接操作・回収）
