@@ -21,6 +21,7 @@
 | **Memory 更新履歴** | `ITEM#<id>` | `VER#<6桁ゼロ埋め>` | （付与しない） | （付与しない） | `ttl = archived_epoch + 90日 (7,776,000秒)`、`archived_at` 付与。GSI1 を付けず一覧混入を防止 |
 | **アプリ汎用レコード** | `APP#<app_slug>` | `DATA#<key>` | （付与しない） | （付与しない） | `PK` 直接 Query。予約キー（`PK`/`SK`/`GSI1*`/`app_slug`/`key`/`created_at`/`updated_at`）は自動管理 |
 | **権限リクエスト** | `PERM_REQ#<id>` | `META` | `TYPE#permission_request` | `<updated_at>#<id>` | `status`（`pending` / `approved` / `rejected`）、承認時に SSM `/agent-hub/agent-tokens` を直接更新 |
+| **プッシュ通知購読** | `PUSH#<app_slug>` | `SUB#<sha256(endpoint)>` | （付与しない） | （付与しない） | アプリ別 Web Push 購読（`endpoint` / `keys` / `principal` / `created_at` / `updated_at`）。404/410 応答時に自動削除 |
 
 - **主要属性（`ITEM#<id>` / `META`）**:
   - 共通: `id`, `type` (`"artifact"` / `"memory"`), `title`, `author_agent`, `status`, `sensitivity`, `role_scopes`, `version`, `tags`, `body_md`（UTF-8 最大 300KB）, `created_at`, `updated_at`
@@ -142,6 +143,10 @@
 |                 | `POST`         | `/web/permission-requests/{id}/reject`  | **`web` のみ**    | 権限リクエスト却下（SSM 未変更）                                        |
 | **エージェント権限**    | `GET`          | `/web/agents`                           | **`web` のみ**    | エージェント一覧と現在権限取得（`sha256` 除外）                              |
 |                 | `PUT`          | `/web/agents/{name}/apps`               | **`web` のみ**    | エージェントの `allowed_apps` / `deployable_apps` 直接更新           |
+| **プッシュ通知**      | `GET`          | `/web/push/vapid-public-key`            | **`web` のみ**    | VAPID 公開鍵取得（SSM 未設定時 `503`）                                |
+|                 | `POST`         | `/web/apps/{slug}/push/subscriptions`   | **`web` のみ**    | アプリ別 PushSubscription upsert（`hub` 以外は Artifact 存在確認）        |
+|                 | `DELETE`       | `/web/apps/{slug}/push/subscriptions`   | **`web` のみ**    | 指定 `endpoint` の購読削除（未存在でも成功）                              |
+|                 | `POST`         | `/agent/apps/{slug}/push/send`          | **`agent` のみ**  | アプリ別プッシュ通知送信（`allowed_apps`＋Artifact `role_scopes` 認可）     |
 
 ---
 
@@ -356,3 +361,39 @@ DynamoDB の `PK = APP#<slug>, SK = DATA#<key>` を操作します（`allowed_ap
 ### `PUT /web/agents/{name}/apps`（`web` 専用）
 - **リクエストボディ**: `allowed_apps` / `deployable_apps`（少なくとも一方、`*` または有効な slug 配列、`hub` 不可）を指定し、SSM を直接更新（取消・手動追加用）。
 - **レスポンス `200 OK`**: `{"agent": SanitizedAgent, "cache_ttl_seconds": 360}`
+
+---
+
+## 10. PWA プッシュ通知 API（[push.py](../backend/src/handlers/push.py)）
+
+アプリ単位（`/apps/<slug>/` の Service Worker スコープ単位）で Web Push（VAPID / RFC 8291 `aes128gcm`）購読と通知送信を行うエンドポイントです。導入・組み込み手順や制約・未確認事項は [docs/push-notifications.md](./push-notifications.md) を参照してください。
+
+### `GET /web/push/vapid-public-key`（`web` 専用）
+- **動作**: SSM Parameter Store の公開鍵専用パラメータ（既定 `/agent-hub/vapid-public-key`, `String`）から公開鍵（base64url）を読み込み返却（TTL 既定 300 秒キャッシュ、`VAPID_CACHE_TTL_SECONDS`）。`ApiFunction` は秘密鍵入りパラメータ（`/agent-hub/vapid-keys`）へアクセスしません。
+- **レスポンス `200 OK`**: `{"publicKey": "<base64url>"}`（`Cache-Control: no-store`）
+- **主なエラー**: `403 FORBIDDEN`（`agent` チャネル呼び出し）、`503 PUSH_NOT_CONFIGURED`（SSM パラメータ未設定・形式不正）
+
+### `POST /web/apps/{slug}/push/subscriptions`（`web` 専用）
+- **リクエストボディ**: `{"endpoint": "https://...", "keys": {"p256dh": "<base64url 65B>", "auth": "<base64url 16B>"}}`
+  - `endpoint` は `https://`・ポート 443・認証情報なし・`#fragment` / 制御文字なし・空パス `/` 禁止・既知プッシュサービスホスト（`fcm.googleapis.com`, `web.push.apple.com`, `*.push.apple.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`）のみ許可（SSRF 対策）。
+  - `slug != "hub"` の場合は GSI1（`TYPE#artifact`）で `app_slug == slug` かつ `artifact_kind == "pwa"` かつ `status != "archived"` の Artifact 存在確認を実施（0 件は `404`）。
+  - アプリ当たりの購読上限は 100 件（新規超過は `400`、既存 `endpoint` の upsert は許可）。
+- **動作**: `PK = PUSH#{slug}, SK = SUB#{sha256(endpoint)}` へ upsert（既存時は `created_at` を保持）。
+- **レスポンス `200 OK`**: `{"subscribed": true, "app_slug": "<slug>", "created_at": "...", "updated_at": "..."}`（`endpoint`・鍵は返さない）
+
+### `DELETE /web/apps/{slug}/push/subscriptions`（`web` 専用）
+- **リクエストボディ**: `{"endpoint": "https://..."}`
+- **動作**: 該当購読を削除（存在しない場合も成功扱い）。
+- **レスポンス `200 OK`**: `{"deleted": true, "app_slug": "<slug>"}`
+
+### `POST /agent/apps/{slug}/push/send`（`agent` 専用）
+- **認可**:
+  1. `auth.can_access_app(slug)`（`allowed_apps` に `{slug}` または `"*"`）必須（権限外は `403`）。※`hub` は予約 slug のため `allowed_apps` に個別付与できず、`"*"` を持つエージェントのみ送信可。
+  2. `slug != "hub"` の場合、GSI1 から `app_slug == slug` かつ `artifact_kind == "pwa"` かつ `status != "archived"` の Artifact を全件収集し、0 件は `404`、全件の `role_scopes` を `auth.can_read_roles(...)` で満たさなければ `403`（フェイルクローズ）。
+- **リクエストボディ**:
+  - 必須: `title`（1〜200 文字）, `body`（1〜1000 文字）
+  - 任意: `url`（既定 `/apps/{slug}/`、自アプリ配下 `/apps/{slug}/` 始まりの同一オリジン相対パスのみ・他アプリ/外部 URL/`//`/`..`/制御文字不可）, `tag`（最大 128 文字）, `ttl`（整数 `0〜2419200`、既定 `86400`）, `urgency`（`"very-low"` / `"low"` / `"normal"` / `"high"`、既定 `"normal"`）
+  - ペイロード上限: 通知 JSON（UTF-8）が 3,993 バイト超の場合は購読 0 件でも `400 VALIDATION_ERROR`。
+- **動作**: `PK = PUSH#{slug}` の全購読を取得。購読 0 件なら `PushSenderFunction` を呼ばず `200 {sent:0, failed:0, removed:0}` を返却。1 件以上ある場合は Node.js 送信 Lambda（`PushSenderFunction`）を Invoke し、プッシュサービスが `404` / `410` を返した購読を個別に DynamoDB から自動削除します。
+- **レスポンス `200 OK`**: `{"app_slug": "<slug>", "sent": N, "failed": M, "removed": K}`（件数のみ。`endpoint`・鍵は返さない）
+- **主なエラー**: `400 VALIDATION_ERROR`, `403 FORBIDDEN`, `404 NOT_FOUND`, `502 PUSH_SEND_FAILED`, `503 PUSH_NOT_CONFIGURED`

@@ -150,6 +150,12 @@ body {
   background: transparent;
 }
 
+.btn-push-on {
+  border-color: var(--success);
+  color: var(--success);
+  background: rgba(52, 211, 153, 0.12);
+}
+
 .btn-danger {
   border-color: var(--danger);
   color: var(--danger);

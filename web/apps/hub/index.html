@@ -21,6 +21,7 @@
       <button id="tab-btn-permissions" class="tab-btn" role="tab" aria-selected="false" data-tab="permissions" type="button">権限<span id="pending-perm-badge" class="tab-badge" hidden>0</span></button>
     </nav>
     <div class="topbar-actions">
+      <button id="btn-push-toggle" class="btn btn-ghost" type="button" aria-pressed="false" disabled hidden>通知: 確認中...</button>
       <button id="btn-refresh" class="btn btn-ghost" type="button" hidden>再読込</button>
       <button id="btn-login" class="btn btn-primary" type="button" hidden>ログイン</button>
       <button id="btn-logout" class="btn btn-ghost" type="button" hidden>ログアウト</button>
@@ -155,6 +156,7 @@
   <script src="/shared/vendor/marked.min.js" defer></script>
   <script src="/shared/vendor/purify.min.js" defer></script>
   <script src="/shared/auth.js" defer></script>
+  <script src="/shared/push.js" defer></script>
   <script src="/apps/hub/app.js" defer></script>
 </body>
 </html>

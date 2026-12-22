@@ -19,6 +19,7 @@ from handlers import (
     doc_bundles,
     memories,
     permission_requests,
+    push,
 )
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,9 @@ def _dispatch(
     distribution_id: str | None = None,
     ssm_client: Any = None,
     agent_tokens_param_name: str | None = None,
+    lambda_client: Any = None,
+    vapid_public_key_param_name: str | None = None,
+    push_sender_function_name: str | None = None,
 ) -> dict[str, Any]:
     """パスセグメントと HTTP メソッドに応じて各ハンドラーへ振り分ける。"""
     def _ddb() -> Any:
@@ -48,11 +52,20 @@ def _dispatch(
     def _ssm() -> Any:
         return ssm_client or permission_requests.get_ssm_client()
 
+    def _lambda() -> Any:
+        return lambda_client or push.get_lambda_client()
+
     if rest == ["auth", "session"] and channel == "web":
         if method == "POST":
             return auth_session.create_session(_ssm(), auth, now_fn)
         if method == "DELETE":
             return auth_session.delete_session(auth)
+
+    if rest == ["push", "vapid-public-key"]:
+        if method == "GET":
+            return push.get_vapid_public_key(
+                _ssm(), auth, vapid_public_key_param_name, now_fn
+            )
 
     if rest == ["memories"]:
         if method == "GET":
@@ -201,6 +214,28 @@ def _dispatch(
                 resolved_s3, web_bucket, auth, slug, file_path
             )
 
+    if len(rest) == 4 and rest[0] == "apps" and rest[2] == "push":
+        slug, action = rest[1], rest[3]
+        if action == "subscriptions":
+            if method == "POST":
+                return push.upsert_subscription(
+                    _ddb(), table_name, auth, slug, event, now_fn
+                )
+            if method == "DELETE":
+                return push.delete_subscription(
+                    _ddb(), table_name, auth, slug, event
+                )
+        if action == "send" and method == "POST":
+            return push.send_push_notification(
+                _ddb(),
+                table_name,
+                _lambda(),
+                auth,
+                slug,
+                event,
+                push_sender_function_name,
+            )
+
     if rest == ["permission-requests"]:
         if method == "GET":
             return permission_requests.list_permission_requests(
@@ -270,6 +305,9 @@ def lambda_handler(
     distribution_id: str | None = None,
     ssm_client: Any = None,
     agent_tokens_param_name: str | None = None,
+    lambda_client: Any = None,
+    vapid_public_key_param_name: str | None = None,
+    push_sender_function_name: str | None = None,
 ) -> dict[str, Any]:
     """API Gateway HTTP API v2.0 イベントを処理するメインハンドラー。"""
     http_ctx = event.get("requestContext", {}).get("http", {})
@@ -303,6 +341,9 @@ def lambda_handler(
             distribution_id=distribution_id,
             ssm_client=ssm_client,
             agent_tokens_param_name=agent_tokens_param_name,
+            lambda_client=lambda_client,
+            vapid_public_key_param_name=vapid_public_key_param_name,
+            push_sender_function_name=push_sender_function_name,
         )
     except ValidationError as exc:
         response = error_response(400, "VALIDATION_ERROR", str(exc))
